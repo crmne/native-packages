@@ -13,9 +13,7 @@ hero:
     - theme: brand
       text: Get started
       link: /getting-started/
-    - theme: alt
-      text: GitHub
-      link: https://github.com/crmne/native-packages
+    - star: true
   image:
     src: /assets/images/logo.svg
     alt: native-packages logo
