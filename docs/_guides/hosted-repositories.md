@@ -1,6 +1,6 @@
 ---
 title: Hosted package repositories
-description: Publish signed APT, DNF and Flatpak repositories that users add once and update with their package manager.
+description: Publish signed APT, DNF, pacman and Flatpak repositories that users add once and update with their package manager.
 nav_order: 13
 ---
 
@@ -50,6 +50,10 @@ dnf:
   directory: ../hello-site/rpm
   url: https://example.org/rpm
   signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
+pacman:
+  directory: ../hello-site/arch
+  url: https://example.org/arch
+  signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
 flatpak:
   # The app's id, runtime, command and permissions, as for any Flatpak.
   repository:
@@ -64,8 +68,9 @@ flatpak:
 | `directory` | Required. Where the repository is written, relative to the configuration file. |
 | `url` | Required. The `https://` URL at which that directory is served. |
 | `signing_key` | Required. The signing key's full fingerprint. |
-| `keep` | APT and DNF only. How many versions of each package and architecture to keep. Defaults to `3`. |
+| `keep` | APT, DNF and pacman only. How many versions of each package and architecture to keep. Defaults to `3`. |
 | `suite`, `component` | APT only. Default to `stable` and `main`. |
+| `name` | pacman only. The repository's section in `pacman.conf` and its database's name. Defaults to the package name. |
 | `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to the package name) and an `https://` homepage. |
 
 ## 3. Publish
@@ -74,7 +79,7 @@ Build as usual, then publish the build to the repositories:
 
 ```sh
 native-packages build --version 1.2.3
-native-packages publish --from dist/packages/1.2.3 --to github,apt,dnf,flatpak
+native-packages publish --from dist/packages/1.2.3 --to github,apt,dnf,pacman,flatpak
 ```
 
 Each publication adds the build's packages to what the directory already
@@ -121,6 +126,30 @@ for Zypper (`zypper addrepo https://example.org/rpm/hello.repo`). Install
 `createrepo_c` (in the `createrepo-c` package on Debian and Ubuntu) on the
 machine that publishes.
 
+## pacman
+
+`publish --to pacman` copies each Arch package into a directory per
+architecture, such as `x86_64/` and `aarch64/` (a package built for `any`
+goes into each), and signs it beside itself as `.sig`. It then writes the
+databases pacman reads, `hello.db` and `hello.files`, the way `repo-add`
+does, without pacman's own tools, and signs them. Static hosts serve no
+symbolic links, so `hello.db.tar.gz` and `hello.files.tar.gz` are copies of
+the same files rather than links. Beside the architectures goes the public key
+as `hello.asc`. Users install with:
+
+```sh
+curl -fsSL https://example.org/arch/hello.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 0123456789ABCDEF0123456789ABCDEF01234567
+printf '\n[hello]\nSigLevel = Required\nServer = https://example.org/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu hello
+```
+
+`SigLevel = Required` makes pacman check the signatures of both the
+databases and the packages. Signatures are binary, as pacman requires, and
+are served beside the packages rather than embedded in the database, as
+`repo-add` does by default. Publishing needs `bsdtar` (libarchive), which
+builds of Arch packages already use.
+
 ## Flatpak
 
 `publish --to flatpak` imports each Flatpak bundle into an OSTree
@@ -155,7 +184,7 @@ release job can check out the site beside the app:
     repository: example/hello-site
     path: hello-site
     token: ${{ secrets.SITE_TOKEN }}
-- run: native-packages publish --from dist/native-packages --to apt,dnf,flatpak
+- run: native-packages publish --from dist/native-packages --to apt,dnf,pacman,flatpak
   env:
     NATIVE_PACKAGES_GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
 - run: |

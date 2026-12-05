@@ -176,15 +176,5 @@ module NativePackages
       end
       lines.join("\n") + "\n"
     end
-
-    # The same bytes for the same index: no name or time in the header.
-    def gzip(text)
-      io = StringIO.new("".b)
-      writer = Zlib::GzipWriter.new(io, Zlib::BEST_COMPRESSION)
-      writer.mtime = 0
-      writer.write(text)
-      writer.finish
-      io.string
-    end
   end
 end

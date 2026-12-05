@@ -75,8 +75,10 @@ module NativePackages
       verify(output)
     end
 
-    def detach_sign(input, output)
-      sign("--detach-sign", input, output, "--armor")
+    # An ASCII-armored signature unless `armor` is false: pacman reads
+    # binary signatures only.
+    def detach_sign(input, output, armor: true)
+      sign("--detach-sign", input, output, *("--armor" if armor))
       verify(output, input)
     end
 

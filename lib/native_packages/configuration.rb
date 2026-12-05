@@ -7,6 +7,7 @@ require_relative "snap"
 require_relative "apt_repository"
 require_relative "dnf_repository"
 require_relative "flatpak_repository"
+require_relative "pacman_repository"
 require_relative "windows_signing"
 
 module NativePackages
@@ -17,11 +18,11 @@ module NativePackages
     # without nFPM.
     IMAGE_FORMATS = %w[appimage flatpak snap].freeze
     # Publish destinations besides the configured downstream repositories.
-    DESTINATIONS = %w[github snapcraft apt dnf flatpak].freeze
+    DESTINATIONS = %w[github snapcraft apt dnf pacman flatpak].freeze
     FORMATS = (%w[deb rpm archlinux apk ipk msix srpm appimage flatpak snap] + NATIVE_FORMATS).freeze
     NFPM_VERSION = "2.47.0"
     NAMES = %w[native-packages.yaml native-packages.yml].freeze
-    KEYS = %w[schema tool nfpm targets release assets templates repositories revisions libraries version_file version_section windows flatpak snap apt dnf].freeze
+    KEYS = %w[schema tool nfpm targets release assets templates repositories revisions libraries version_file version_section windows flatpak snap apt dnf pacman].freeze
     attr_reader :root, :path, :data
 
     def self.discover(root, explicit = nil)
@@ -191,6 +192,7 @@ module NativePackages
       Snap.validate(data)
       AptRepository.validate(data)
       DnfRepository.validate(data)
+      PacmanRepository.validate(data)
       FlatpakRepository.validate(data)
       project.repositories
       true

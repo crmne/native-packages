@@ -16,7 +16,7 @@ libraries.
 | --- | --- | --- | --- |
 | `deb` | Linux | Compatible Linux files and package metadata. | nFPM, `readelf` for binaries; `gpg` for a hosted APT repository. |
 | `rpm` | Linux | Compatible Linux files and RPM-specific dependencies. | nFPM, `readelf` for binaries; `createrepo_c` and `gpg` for a hosted DNF repository. |
-| `archlinux` | Linux | Arch-compatible files and explicit dependencies. | nFPM, `readelf` for binaries. |
+| `archlinux` | Linux | Arch-compatible files and explicit dependencies. | nFPM, `readelf` for binaries; `bsdtar` and `gpg` for a hosted pacman repository. |
 | `apk` | Linux | Suitable Alpine files, usually musl or static binaries, and dependencies. | nFPM, `readelf` for binaries. |
 | `ipk` | Linux | Files for the device/distribution baseline, dependencies, and an `abi` label. | nFPM, `readelf` for binaries. |
 | `appimage` | Linux | The same files as the DEB/RPM, including one desktop entry and its icon. | `mksquashfs` (squashfs-tools), `curl`, `readelf`; `zsyncmake` (zsync) with update information. |
@@ -279,9 +279,9 @@ An Arch package file and an AUR recipe are separate outputs: the former can
 be installed directly; the latter tells Arch tooling how to obtain and package
 your app.
 
-native-packages can also write signed APT, DNF and Flatpak repositories from
-your DEB, RPM and Flatpak packages, served as static files; see
-[Hosted package repositories](../_guides/hosted-repositories.md). There is no
+native-packages can also write signed APT, DNF, pacman and Flatpak
+repositories from your DEB, RPM, Arch and Flatpak packages, served as static
+files; see [Hosted package repositories](../_guides/hosted-repositories.md). There is no
 NSIS adapter. Keep that workflow in your app's release process if you need it.
 
 ## What validation establishes

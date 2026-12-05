@@ -191,4 +191,5 @@ Once the process is tested, enable destination publication in
 For package files themselves, use [Publishing a release](publishing.md).
 To ship your AUR binary recipe in Omarchy's repository as well, see
 [Omarchy packages](omarchy.md).
-This tool does not host APT or DNF package indexes.
+To serve signed APT, DNF or pacman repositories of your own, see
+[Hosted package repositories](hosted-repositories.md).

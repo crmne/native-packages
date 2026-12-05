@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Publish a signed pacman repository for Arch Linux with
+  `publish --to pacman`. A `pacman` section takes the same fields as `apt`,
+  plus the repository's `name` in `pacman.conf`. The build's Arch packages go
+  into a directory per architecture, each signed beside itself, and
+  native-packages writes and signs the `.db` and `.files` databases itself,
+  as `repo-add` would, with real files instead of links so static hosts can
+  serve them.
+
 ## 0.12.0 (2026-11-04)
 
 - Add the `flatpak` format for Linux binary targets. A top-level `flatpak`

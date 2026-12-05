@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "stringio"
+require "zlib"
 require_relative "openpgp"
 
 module NativePackages
@@ -68,6 +70,18 @@ module NativePackages
         end
       end
       entries.except(*removed)
+    end
+
+    private
+
+    # The same bytes for the same index: no name or time in the header.
+    def gzip(text)
+      io = StringIO.new("".b)
+      writer = Zlib::GzipWriter.new(io, Zlib::BEST_COMPRESSION)
+      writer.mtime = 0
+      writer.write(text)
+      writer.finish
+      io.string
     end
   end
 end
