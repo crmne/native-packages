@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The reusable `package.yml` workflow publishes hosted APT, DNF and pacman
+  repositories that have a `bucket`, right after attaching the release assets,
+  when the repository variable `PUBLISH_HOSTED` is `true` and the version is
+  not a prerelease. It takes `NATIVE_PACKAGES_GPG_KEY`,
+  `NATIVE_PACKAGES_GPG_PASSPHRASE`, `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY` as optional secrets, installs `createrepo_c` for
+  DNF, and caches each repository's working `directory`.
+
 ## 0.14.0 (2026-12-05)
 
 - Publish hosted APT, DNF and pacman repositories straight into an

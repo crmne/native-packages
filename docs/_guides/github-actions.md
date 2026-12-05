@@ -139,6 +139,28 @@ Use `secrets: inherit` as in the release example, or pass the named secrets
 explicitly. If another tool already publishes a destination, keep one
 publisher responsible for it.
 
+## Publish hosted repositories
+
+An `apt`, `dnf` or `pacman` section with a
+[bucket](hosted-repositories.md#publish-to-a-bucket) is published by the
+workflow right after the release assets are attached. Set the repository
+variable `PUBLISH_HOSTED=true` and these secrets in your application's
+GitHub repository:
+
+| Secret | Purpose |
+| --- | --- |
+| `NATIVE_PACKAGES_GPG_KEY` | The repository signing key's armored secret key. |
+| `NATIVE_PACKAGES_GPG_PASSPHRASE` | Its passphrase, if it has one. |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials that can read, write and delete in the bucket. |
+
+The step runs only with `publish: true` and a version that is not a
+prerelease, and publishes every section with a `bucket`; sections that only
+write a directory are left to your own steps, since the runner's copy would
+be lost. It installs `createrepo_c` when there is a DNF repository. A
+section's `directory`, if set, is kept in the Actions cache between runs, so
+only new files are downloaded; publishing corrects whatever an older copy
+holds. A missing secret, or a publication that fails, fails the job.
+
 ## Multiple jobs and configurations
 
 The reusable workflow gives different configuration paths and target

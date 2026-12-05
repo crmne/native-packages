@@ -32,6 +32,14 @@ on:
         required: false
       HOMEBREW_TAP_SSH_KEY:
         required: false
+      NATIVE_PACKAGES_GPG_KEY:
+        required: false
+      NATIVE_PACKAGES_GPG_PASSPHRASE:
+        required: false
+      AWS_ACCESS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -45,6 +53,8 @@ jobs:
       gem-version: ${{ steps.read.outputs.gem-version }}
       nfpm-version: ${{ steps.read.outputs.nfpm-version }}
       targets: ${{ steps.read.outputs.targets }}
+      hosted: ${{ steps.read.outputs.hosted }}
+      hosted-directories: ${{ steps.read.outputs.hosted-directories }}
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
@@ -55,7 +65,7 @@ jobs:
           CONFIG: ${{ inputs.config }}
           TARGETS: ${{ inputs.targets }}
         run: |
-          ruby -ryaml <<'RUBY'
+          ruby -ryaml -rpathname <<'RUBY'
           paths = ENV.fetch('CONFIG').empty? ? %w[native-packages.yaml native-packages.yml].select { |path| File.file?(path) } : [ENV.fetch('CONFIG')]
           abort 'multiple configuration files found' if paths.length > 1
           abort 'target selection needs native-packages.yaml' if paths.empty? && !ENV.fetch('TARGETS').strip.empty?
@@ -74,6 +84,15 @@ jobs:
               output.puts "config=#{path}"
               output.puts "gem-version=#{tool.fetch('version')}"
               output.puts "nfpm-version=#{tool.fetch('nfpm')}"
+              # Hosted repositories in a bucket, which a runner can publish
+              # to; one written only into a directory would be lost with it.
+              hosted = %w[apt dnf pacman].select { |name| config[name].is_a?(Hash) && config[name]['bucket'].is_a?(Hash) }
+              output.puts "hosted=#{hosted.join(',')}"
+              directories = hosted.filter_map { |name| config[name]['directory'] }.map do |directory|
+                abort 'invalid hosted repository directory' unless directory.is_a?(String) && !directory.match?(/[\r\n]/)
+                Pathname.new(File.expand_path(directory, File.dirname(File.expand_path(path)))).relative_path_from(Pathname.pwd).to_s
+              end
+              output.puts "hosted-directories<<NATIVE_PACKAGES_DIRECTORIES", *directories, "NATIVE_PACKAGES_DIRECTORIES"
             end
           end
           RUBY
@@ -104,6 +123,7 @@ jobs:
       NFPM_VERSION: ${{ needs.configuration.outputs.nfpm-version }}
       VERSION: ${{ inputs.version }}
       TARGETS: ${{ needs.configuration.outputs.targets }}
+      HOSTED: ${{ needs.configuration.outputs.hosted }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -167,6 +187,49 @@ jobs:
             [[ -z "$target" ]] || target_args+=(--target "$target")
           done
           native-packages --config "$CONFIG" publish --from dist/native-packages --to github "${target_args[@]}"
+      # Hosted APT, DNF and pacman repositories in a bucket, right after the
+      # release assets; a failure fails the job.
+      - name: Install hosted repository tools
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && contains(needs.configuration.outputs.hosted, 'dnf')
+        run: sudo apt-get install -y createrepo-c
+      - name: Restore hosted repository working copies
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && needs.configuration.outputs.hosted-directories != ''
+        uses: actions/cache@v6
+        with:
+          path: ${{ needs.configuration.outputs.hosted-directories }}
+          # A new entry each run, restored from the newest: the bucket sync
+          # corrects whatever an old copy holds, so staleness only costs
+          # downloads.
+          key: native-packages-hosted-${{ needs.configuration.outputs.config }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: native-packages-hosted-${{ needs.configuration.outputs.config }}-
+      - name: Publish hosted repositories
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true'
+        env:
+          NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+          NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [[ -z "$HOSTED" ]]; then
+            echo "::error::PUBLISH_HOSTED is true, but $CONFIG has no apt, dnf or pacman section with a bucket"
+            exit 1
+          fi
+          missing=()
+          for name in NATIVE_PACKAGES_GPG_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Set the secrets ${missing[*]} to publish hosted repositories"
+            exit 1
+          fi
+          # An empty passphrase secret means none.
+          [[ -n "$NATIVE_PACKAGES_GPG_PASSPHRASE" ]] || unset NATIVE_PACKAGES_GPG_PASSPHRASE
+          target_args=()
+          IFS=',' read -r -a target_ids <<< "$TARGETS"
+          for target in "${target_ids[@]}"; do
+            [[ -z "$target" ]] || target_args+=(--target "$target")
+          done
+          native-packages --config "$CONFIG" publish --from dist/native-packages --to "$HOSTED" "${target_args[@]}"
       - name: Publish AUR recipes
         if: inputs.publish && inputs.version != '' && vars.PUBLISH_AUR == 'true'
         env:

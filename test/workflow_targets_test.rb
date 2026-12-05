@@ -51,6 +51,57 @@ class WorkflowTargetsTest < Minitest::Test
     end
   end
 
+  def test_configuration_lists_hosted_repositories_in_a_bucket
+    (@root / "packaging").mkpath
+    config = @root / "packaging/native-packages.yaml"
+    bucket = { "endpoint" => "https://example.r2.cloudflarestorage.com", "name" => "packages", "prefix" => "apt" }
+    config.write(YAML.dump("tool" => { "version" => NativePackages::VERSION, "nfpm" => "2.47.0" }, "targets" => { "linux-amd64" => {} },
+      "apt" => { "directory" => "../cache/apt", "bucket" => bucket }, "dnf" => { "directory" => "site/rpm" },
+      "pacman" => { "bucket" => bucket.merge("prefix" => "arch") }))
+    script = @workflow.fetch("jobs").fetch("configuration").fetch("steps").find { |step| step["id"] == "read" }.fetch("run")
+    output = @root / "outputs"
+    _stdout, stderr, status = Open3.capture3({ "CONFIG" => "packaging/native-packages.yaml", "GITHUB_OUTPUT" => output.to_s, "TARGETS" => "" },
+      "bash", "-e", "-c", script, chdir: @root)
+    assert status.success?, stderr
+    # dnf writes only into a directory, which a runner would lose.
+    assert_includes output.read, "hosted=apt,pacman\nhosted-directories<<NATIVE_PACKAGES_DIRECTORIES\ncache/apt\nNATIVE_PACKAGES_DIRECTORIES\n"
+  end
+
+  def hosted_step(env)
+    bin = @root / "bin"
+    bin.mkpath
+    (bin / "native-packages").write("#!#{RbConfig.ruby}\nrequire 'json'\nFile.write(ENV.fetch('CAPTURE'), JSON.generate(argv: ARGV, " \
+      "passphrase: ENV.key?('NATIVE_PACKAGES_GPG_PASSPHRASE')))\n")
+    File.chmod(0o755, bin / "native-packages")
+    capture = @root / "hosted.json"
+    FileUtils.rm_f(capture)
+    script = @workflow.fetch("jobs").fetch("packages").fetch("steps").find { |step| step["name"] == "Publish hosted repositories" }.fetch("run")
+    env = { "PATH" => "#{bin}#{File::PATH_SEPARATOR}#{ENV.fetch('PATH')}", "CAPTURE" => capture.to_s, "TARGETS" => "linux-amd64",
+      "CONFIG" => "config.yaml", "HOSTED" => "apt,pacman", "NATIVE_PACKAGES_GPG_KEY" => "KEY", "NATIVE_PACKAGES_GPG_PASSPHRASE" => "",
+      "AWS_ACCESS_KEY_ID" => "id", "AWS_SECRET_ACCESS_KEY" => "secret" }.merge(env)
+    stdout, _stderr, status = Open3.capture3(env, "bash", "-e", "-o", "pipefail", "-c", script, chdir: @root)
+    [status, stdout, capture.exist? ? JSON.parse(capture.read) : nil]
+  end
+
+  def test_hosted_repositories_publish_after_the_release_assets
+    steps = @workflow.fetch("jobs").fetch("packages").fetch("steps").map { |step| step["name"] }
+    assert_equal steps.index("Attach packages to GitHub release") + 1, steps.index("Install hosted repository tools")
+    step = @workflow.fetch("jobs").fetch("packages").fetch("steps").find { |entry| entry["name"] == "Publish hosted repositories" }
+    assert_includes step.fetch("if"), "vars.PUBLISH_HOSTED == 'true'"
+    assert_includes step.fetch("if"), "!contains(inputs.version, '-')"
+    status, _stdout, call = hosted_step({})
+    assert status.success?
+    assert_equal ["--config", "config.yaml", "publish", "--from", "dist/native-packages", "--to", "apt,pacman", "--target", "linux-amd64"], call.fetch("argv")
+    refute call.fetch("passphrase"), "an empty passphrase secret is no passphrase"
+    status, stdout, call = hosted_step("AWS_SECRET_ACCESS_KEY" => "", "NATIVE_PACKAGES_GPG_KEY" => "")
+    refute status.success?
+    assert_nil call
+    assert_includes stdout, "::error::Set the secrets NATIVE_PACKAGES_GPG_KEY AWS_SECRET_ACCESS_KEY to publish hosted repositories"
+    status, stdout, = hosted_step("HOSTED" => "")
+    refute status.success?
+    assert_includes stdout, "has no apt, dnf or pacman section with a bucket"
+  end
+
   def homebrew_step(env)
     home = @root / "home"
     bin = @root / "bin"
