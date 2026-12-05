@@ -15,7 +15,7 @@ module NativePackages
 
     def self.validate(data)
       settings = data["dnf"]
-      check(settings, "dnf", KEYS + %w[name]) unless settings.nil?
+      check(settings, "dnf", KEYS + %w[name bucket]) unless settings.nil?
     end
 
     # The name, version, release, epoch and architecture of the RPM at
@@ -121,6 +121,15 @@ module NativePackages
       REPO
       puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions(names.uniq).map { |line| "  #{line}" }
     end
+
+    # The packages, and the metadata createrepo_c names after its checksum;
+    # repomd.xml, which points at the current metadata, changes.
+    def immutable
+      metadata = Pathname.glob(directory / "repodata/*").select { |path| path.file? && /\A\h{32,}-/.match?(path.basename.to_s) }
+      (Pathname.glob(directory / "packages/*.rpm") + metadata).sort
+    end
+
+    def entry_points = [directory / "repodata/repomd.xml", directory / "repodata/repomd.xml.asc"]
 
     def instructions(packages = [name])
       ["sudo curl -fsSLo /etc/yum.repos.d/#{repository}.repo #{url}/#{repository}.repo", "sudo dnf install #{packages.join(' ')}"]

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Publish hosted APT, DNF and pacman repositories straight into an
+  S3-compatible bucket, such as Cloudflare R2 or Amazon S3, with a `bucket`
+  section (endpoint, name, prefix, region, lock_timeout) and the credentials
+  in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. `publish` takes a lock
+  in the bucket, so several apps can release into one repository at once,
+  copies the repository into a working directory, publishes there, uploads
+  packages before the indexes that list them, with long-lived cache headers
+  for packages and short ones for indexes, and deletes pruned files last. A
+  package already uploaded, even one deleted since, can only be published
+  again unchanged. Requests are signed with AWS Signature Version 4 by
+  native-packages itself, without new dependencies.
+
 - The install instructions printed after publishing name the packages just
   published.
 

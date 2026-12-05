@@ -13,7 +13,7 @@ module NativePackages
   # (NAME.gpg) and a deb822 NAME.sources file for users to install.
   class AptRepository < HostedRepository
     SECTION = "apt"
-    KEYS = (HostedRepository::KEYS + %w[name suite component]).freeze
+    KEYS = (HostedRepository::KEYS + %w[name bucket suite component]).freeze
     WORD = /\A[a-z0-9][a-z0-9._-]*\z/
     # The order apt-ftparchive writes; other fields follow in their own order.
     FIELDS = %w[Package Version Architecture].freeze
@@ -117,6 +117,11 @@ module NativePackages
       puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions(names.uniq).map { |line| "  #{line}" }
     end
 
+    # Package files keep their contents once published; indexes change.
+    def immutable = Pathname.glob(directory / "pool/**/*.deb").sort
+
+    def entry_points = %w[Release Release.gpg InRelease].map { |file| directory / "dists" / suite / file }
+
     def instructions(packages = [name])
       ["sudo install -d -m 0755 /etc/apt/keyrings",
         "sudo curl -fsSLo /etc/apt/keyrings/#{repository}.gpg #{url}/#{repository}.gpg",
@@ -141,7 +146,7 @@ module NativePackages
         write(dists / "#{relative}.gz", gzip(text))
         [relative, "#{relative}.gz"]
       end
-      write(dists / "Release", release(dists, architectures, indexes))
+      write(dists / "Release", release_text(dists, architectures, indexes))
       signing.clearsign(dists / "Release", dists / "InRelease")
       signing.detach_sign(dists / "Release", dists / "Release.gpg")
       write(directory / "#{repository}.gpg", signing.public_key)
@@ -163,7 +168,7 @@ module NativePackages
         "MD5sum: #{Digest::MD5.hexdigest(bytes)}\nSHA1: #{Digest::SHA1.hexdigest(bytes)}\nSHA256: #{Digest::SHA256.hexdigest(bytes)}\n"
     end
 
-    def release(dists, architectures, indexes)
+    def release_text(dists, architectures, indexes)
       epoch = ENV["SOURCE_DATE_EPOCH"] ? Integer(ENV.fetch("SOURCE_DATE_EPOCH")) : Time.now.to_i
       lines = ["Origin: #{repository}", "Label: #{repository}", "Suite: #{suite}", "Codename: #{suite}",
         "Date: #{Time.at(epoch).utc.strftime('%a, %d %b %Y %H:%M:%S UTC')}", "Architectures: #{architectures.join(' ')}",

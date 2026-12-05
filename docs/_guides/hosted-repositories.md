@@ -65,12 +65,13 @@ flatpak:
 
 | Field | Purpose |
 | --- | --- |
-| `directory` | Required. Where the repository is written, relative to the configuration file. |
+| `directory` | Required, unless `bucket` is set. Where the repository is written, relative to the configuration file. With `bucket`, a working copy of the bucket, kept between publications to save downloads; a temporary directory if omitted. |
 | `url` | Required. The `https://` URL at which that directory is served. |
 | `signing_key` | Required. The signing key's full fingerprint. |
 | `keep` | APT, DNF and pacman only. How many versions of each package and architecture to keep. Defaults to `3`. |
 | `suite`, `component` | APT only. Default to `stable` and `main`. |
 | `name` | APT, DNF and pacman only. The repository's name: it names the key and source files users download, APT's `Origin` and `Label`, and the section in `.repo` files and `pacman.conf`. Defaults to the package name; set it when several apps share the repository. |
+| `bucket` | APT, DNF and pacman only. Publish into an S3-compatible bucket; see [Publish to a bucket](#publish-to-a-bucket). |
 | `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to the package name) and an `https://` homepage. |
 
 ## 3. Publish
@@ -94,12 +95,87 @@ indexes are rebuilt from every package in the directory, whichever app
 published it, and `keep` counts versions of each package separately, so
 publishing one app leaves the others' packages listed. For this to hold, the
 directory must contain everything already published before you publish into
-it: when the repository lives in object storage rather than a Git checkout,
-download it first, publish, then upload it, and let one release publish at a
-time. Use the same signing key for every app, and give each repository the
-same `name` in every app's configuration, such as the name of your site,
-rather than an app's: users then add one `example.sources`, `example.repo` or
-`[example]` section and get every app from it.
+it, and one release must publish at a time. A [bucket](#publish-to-a-bucket)
+takes care of both. Use the same signing key for every app, and give each
+repository the same `name` in every app's configuration, such as the name of
+your site, rather than an app's: users then add one `example.sources`,
+`example.repo` or `[example]` section and get every app from it.
+
+### Publish to a bucket
+
+Each repository can live in an S3-compatible bucket, such as Cloudflare R2
+or Amazon S3, served from the bucket's public URL or a domain in front of it.
+Every app's release then publishes straight into it:
+
+```yaml
+apt:
+  url: https://packages.example.org/apt
+  name: example
+  signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
+  bucket:
+    endpoint: https://ACCOUNT_ID.r2.cloudflarestorage.com
+    name: packages
+    prefix: apt
+pacman:
+  url: https://packages.example.org/arch
+  name: example
+  signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
+  bucket:
+    endpoint: https://ACCOUNT_ID.r2.cloudflarestorage.com
+    name: packages
+    prefix: arch
+```
+
+| Field | Purpose |
+| --- | --- |
+| `endpoint` | Required. The bucket service's `https://` URL, without a path. |
+| `name` | Required. The bucket's name. |
+| `prefix` | Required. The folder in the bucket that holds this repository and nothing else, such as `apt`. Repositories cannot share or nest folders. |
+| `region` | The bucket's region. Defaults to `auto`, which R2 expects; S3 needs the real one. |
+| `lock_timeout` | How many seconds to wait for another publication to finish. Defaults to `900`. |
+
+The credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+(and `AWS_SESSION_TOKEN` if you use one), which native-packages removes from
+its environment before running any other program. On R2, make an API token
+with Object Read & Write permission for this bucket alone. Then
+`publish --to apt,pacman`:
+
+1. Takes the lock: it creates `PREFIX/.lock`, recording who publishes and
+   since when, only if no such object exists. If another publication holds
+   it, it waits, up to `lock_timeout`. A lock older than 30 minutes belongs
+   to a publication that died; it is broken with a warning.
+2. Copies the repository from the bucket into `directory`, downloading only
+   the files it lacks or holds in another version. Rebuilding the indexes
+   reads every package, so the working copy holds them all; keep
+   `directory` between runs (in a CI cache, for example) to download only
+   what changed. R2 does not charge for these downloads.
+3. Publishes there, as without a bucket.
+4. Uploads what changed: first the packages and their signatures, with
+   `Cache-Control: public, max-age=31536000, immutable`, then the indexes,
+   with `public, max-age=60`, and last the files that point at them
+   (`InRelease`, `repomd.xml`, the pacman databases). Each file gets its
+   content type.
+5. Deletes what pruning removed, once the indexes no longer list it, and
+   releases the lock, also when publishing fails.
+
+A package already in the bucket can only be published again unchanged.
+`PREFIX/.published` records every package file ever uploaded with its
+SHA-256, so one deleted from the bucket and published again with other
+contents is refused too: caches may hold the old one for a year. Give a
+rebuilt package a new version or release number instead.
+
+A release workflow passes the secrets to the publish step:
+
+```yaml
+- run: native-packages publish --from dist/native-packages --to github,apt,dnf,pacman
+  env:
+    GH_TOKEN: ${{ github.token }}
+    NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+    AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+    AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+```
+
+Publishing DNF repositories still needs `createrepo_c` on the runner.
 
 ## APT
 

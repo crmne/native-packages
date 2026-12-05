@@ -426,6 +426,8 @@ module NativePackages
       end
       # Read once: the signing key leaves the environment when it is read.
       signing = OpenPGP.environment unless (destinations & HOSTED).empty?
+      # Likewise the bucket's credentials, when a repository has a bucket.
+      credentials = Bucket.environment if (destinations & HOSTED).any? { |name| configuration.data[name].is_a?(Hash) && configuration.data[name]["bucket"] }
       destinations.each do |destination|
         if destination == "github"
           paths = manifest.fetch("packages").flat_map { |entry| [entry.fetch("path"), entry["zsync"]].compact.map { |path| output / path } }
@@ -439,11 +441,11 @@ module NativePackages
             run "gh", "release", "upload", "v#{manifest.fetch('version')}", *paths, checksums, "--repo", project.repository, "--clobber"
           end
         elsif destination == "apt"
-          AptRepository.for(configuration).publish(packages(manifest, output, "deb"), **signing)
+          AptRepository.for(configuration).release(packages(manifest, output, "deb"), signing: signing, credentials: credentials || {})
         elsif destination == "dnf"
-          DnfRepository.for(configuration).publish(packages(manifest, output, "rpm"), **signing)
+          DnfRepository.for(configuration).release(packages(manifest, output, "rpm"), signing: signing, credentials: credentials || {})
         elsif destination == "pacman"
-          PacmanRepository.for(configuration).publish(packages(manifest, output, "archlinux"), **signing)
+          PacmanRepository.for(configuration).release(packages(manifest, output, "archlinux"), signing: signing, credentials: credentials || {})
         elsif destination == "flatpak"
           FlatpakRepository.for(configuration).publish(packages(manifest, output, "flatpak"), **signing)
         elsif destination == "snapcraft"

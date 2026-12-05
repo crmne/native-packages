@@ -43,9 +43,9 @@ expressions. Use the replacement values listed below.
 | `windows` | Optional. `windows.signing` turns on [Windows code signing](#windows-signing). |
 | `flatpak` | Required by `flatpak` targets: the app ID, runtime, command and permissions. See [Flatpak](platforms.md#flatpak). |
 | `snap` | Required by `snap` targets: the base, confinement and apps, and the Snap Store channels. See [Snap](platforms.md#snap). |
-| `apt` | Optional signed APT repository for `publish --to apt`. See [Hosted package repositories](../_guides/hosted-repositories.md). |
-| `dnf` | Optional signed DNF repository for `publish --to dnf`. See [Hosted package repositories](../_guides/hosted-repositories.md). |
-| `pacman` | Optional signed pacman repository for `publish --to pacman`. See [Hosted package repositories](../_guides/hosted-repositories.md). |
+| `apt` | Optional signed APT repository for `publish --to apt`, in a directory or an S3-compatible bucket. See [Hosted package repositories](../_guides/hosted-repositories.md). |
+| `dnf` | Optional signed DNF repository for `publish --to dnf`, in a directory or a bucket. See [Hosted package repositories](../_guides/hosted-repositories.md). |
+| `pacman` | Optional signed pacman repository for `publish --to pacman`, in a directory or a bucket. See [Hosted package repositories](../_guides/hosted-repositories.md). |
 
 Quote tool versions so they remain strings. A version mismatch reports the
 command needed to install and select the configured gem.

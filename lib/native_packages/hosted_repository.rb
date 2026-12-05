@@ -2,18 +2,32 @@
 
 require "stringio"
 require "zlib"
+require "set"
+require_relative "bucket"
 require_relative "openpgp"
 
 module NativePackages
   # A signed package repository that native-packages writes into a directory,
-  # such as a GitHub Pages checkout, to be served as static files. Writing is
-  # all it does: the release process commits and pushes the directory.
+  # such as a GitHub Pages checkout, to be served as static files. Without a
+  # bucket, writing is all it does: the release process commits and pushes
+  # the directory. With one, publishing takes the bucket's lock, mirrors the
+  # repository into the directory, publishes there and uploads the changes.
   class HostedRepository
     include Support
     KEYS = %w[directory url keep signing_key].freeze
     KEEP = 3
     # A repository name: a file name and, for DNF and pacman, a section name.
     NAME = /\A[a-z0-9][a-z0-9_-]*\z/
+    # Files that never change once published, and everything else.
+    IMMUTABLE = "public, max-age=31536000, immutable"
+    MUTABLE = "public, max-age=60"
+    # Bucket objects that are not part of the repository's files.
+    LOCK = ".lock"
+    MANIFEST = ".published"
+    TYPES = { ".deb" => "application/vnd.debian.binary-package", ".rpm" => "application/x-rpm", ".zst" => "application/zstd",
+      ".xz" => "application/x-xz", ".gz" => "application/gzip", ".xml" => "application/xml", ".sig" => "application/pgp-signature",
+      ".asc" => "application/pgp-keys", ".gpg" => "application/pgp-keys", ".sources" => "text/plain; charset=utf-8",
+      ".repo" => "text/plain; charset=utf-8", ".db" => "application/gzip", ".files" => "application/gzip" }.freeze
     attr_reader :root, :name, :settings, :directory
 
     # Checks the settings shared by every hosted repository, under `label`.
@@ -21,7 +35,12 @@ module NativePackages
       raise Error, "#{label}: expected a mapping" unless settings.is_a?(Hash)
       unknown = settings.keys - keys
       raise Error, "#{label}: unknown fields #{unknown.join(', ')}" unless unknown.empty?
-      raise Error, "#{label}.directory: name the directory to write the repository into" unless settings["directory"].is_a?(String) && !settings["directory"].empty?
+      if settings.key?("bucket")
+        Bucket.check(settings["bucket"], "#{label}.bucket")
+        raise Error, "#{label}.directory: expected a directory to keep a copy of the bucket in" if settings.key?("directory") && !(settings["directory"].is_a?(String) && !settings["directory"].empty?)
+      else
+        raise Error, "#{label}.directory: name the directory to write the repository into" unless settings["directory"].is_a?(String) && !settings["directory"].empty?
+      end
       unless settings["url"].is_a?(String) && %r{\Ahttps://[^\s/]+(?:/\S*)?\z}.match?(settings["url"])
         raise Error, "#{label}.url: expected the https:// URL the directory is served at"
       end
@@ -46,8 +65,29 @@ module NativePackages
       @root = Pathname.new(root)
       @name = package
       @settings = settings
-      @directory = Pathname.new(settings.fetch("directory")).expand_path(root)
+      @directory = settings["directory"] && Pathname.new(settings.fetch("directory")).expand_path(root)
     end
+
+    # Publishes `packages` into the directory, or into the bucket when one
+    # is configured, with `signing` (OpenPGP.environment) and `credentials`
+    # (Bucket.environment).
+    def release(packages, signing: {}, credentials: {})
+      return publish(packages, **signing) unless settings["bucket"]
+      bucket = Bucket.new(settings.fetch("bucket"), **credentials)
+      return synchronize(bucket, packages, signing) if directory
+      Dir.mktmpdir("native-packages-repository-") do |copy|
+        @directory = Pathname.new(copy)
+        synchronize(bucket, packages, signing)
+      ensure
+        @directory = nil
+      end
+    end
+
+    # The files that never change once published, which caches may keep.
+    def immutable = []
+
+    # The files clients read first, which point at the rest: uploaded last.
+    def entry_points = []
 
     def url = settings.fetch("url").chomp("/")
     def keep = settings.fetch("keep", KEEP)
@@ -92,6 +132,81 @@ module NativePackages
     end
 
     private
+
+    def synchronize(bucket, packages, signing)
+      bucket.locked do
+        remote = bucket.list.filter_map do |key, (size, etag)|
+          relative = key.delete_prefix("#{bucket.prefix}/")
+          [relative, [size, etag]] unless [LOCK, MANIFEST].include?(relative) || relative.end_with?("/")
+        end.to_h
+        mirror(bucket, remote)
+        history = bucket.get(bucket.key(MANIFEST))&.first.to_s.lines.to_h { |line| line.chomp.split("  ", 2).reverse }
+        publish(packages, **signing)
+        upload(bucket, remote, history)
+      end
+    end
+
+    # Makes the directory hold exactly the bucket's files, downloading only
+    # those it lacks or holds in another version.
+    def mirror(bucket, remote)
+      directory.mkpath
+      files(directory).each { |path| path.delete unless remote.key?(path.relative_path_from(directory).to_s) }
+      count = 0
+      remote.each do |relative, (size, etag)|
+        path = directory / relative_path(relative)
+        next if path.file? && path.size == size && (!etag.match?(/\A\h{32}\z/) || Digest::MD5.file(path).hexdigest == etag)
+        bucket.download(bucket.key(relative), path, etag)
+        count += 1
+      end
+      puts "Downloaded #{count} of #{remote.length} files from the bucket"
+    end
+
+    # Uploads what publishing added or changed, package files first and the
+    # files that point at them last, then deletes what it removed.
+    def upload(bucket, remote, history)
+      local = files(directory).to_h { |path| [path.relative_path_from(directory).to_s, path] }
+      fixed = immutable.to_set { |path| path.relative_path_from(directory).to_s }
+      changed = local.reject do |relative, path|
+        size, etag = remote[relative]
+        # Mirrored files are as the bucket holds them when publishing left them alone.
+        size == path.size && (etag.match?(/\A\h{32}\z/) ? Digest::MD5.file(path).hexdigest == etag : fixed.include?(relative))
+      end
+      packages = changed.keys.select { |relative| fixed.include?(relative) && !relative.end_with?(".sig") && !relative.include?("repodata/") }
+      changed.each_key do |relative|
+        next unless fixed.include?(relative)
+        raise Error, "#{relative} is already in the bucket with different contents" if remote.key?(relative)
+        digest = Digest::SHA256.file(local.fetch(relative)).hexdigest
+        if packages.include?(relative) && history.key?(relative) && history[relative] != digest
+          raise Error, "#{relative} was published before with different contents, and caches may still hold it; publish it with a new version or release number"
+        end
+      end
+      bucket.check_lock
+      first = entry_points.to_set { |path| path.relative_path_from(directory).to_s }
+      ordered = changed.keys.sort_by { |relative| [first.include?(relative) ? 1 : 0, relative] }
+      lasting, current = ordered.partition { |relative| fixed.include?(relative) }
+      put = ->(relative, cache) { bucket.put(bucket.key(relative), local.fetch(relative).binread, content_type: content_type(relative), cache_control: cache) }
+      lasting.each { |relative| put.call(relative, IMMUTABLE) }
+      unless packages.empty?
+        # Recorded for good, so a package pruned and published again with
+        # other contents is refused while caches may still hold the old one.
+        packages.each { |relative| history[relative] = Digest::SHA256.file(local.fetch(relative)).hexdigest }
+        bucket.put(bucket.key(MANIFEST), history.sort.map { |relative, digest| "#{digest}  #{relative}\n" }.join,
+          content_type: "text/plain; charset=utf-8", cache_control: "no-store")
+      end
+      # Indexes after the packages they list, and the files that point at
+      # the indexes last.
+      current.each { |relative| put.call(relative, MUTABLE) }
+      removed = (remote.keys - local.keys).sort
+      removed.each { |relative| bucket.delete(bucket.key(relative)) }
+      puts "Uploaded #{changed.length} and deleted #{removed.length} files in the bucket under #{bucket.prefix}/"
+    end
+
+    def content_type(relative)
+      name = File.basename(relative)
+      return "application/pgp-signature" if name.end_with?(".gpg", ".asc") && %w[Release.gpg repomd.xml.asc].include?(name)
+      return "text/plain; charset=utf-8" if %w[Release InRelease Packages].include?(name)
+      TYPES.fetch(File.extname(name), "application/octet-stream")
+    end
 
     # The same bytes for the same index: no name or time in the header.
     def gzip(text)

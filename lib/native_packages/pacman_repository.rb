@@ -15,7 +15,7 @@ module NativePackages
   # architectures goes the public key (REPO.asc) for users to trust.
   class PacmanRepository < HostedRepository
     SECTION = "pacman"
-    KEYS = (HostedRepository::KEYS + %w[name]).freeze
+    KEYS = (HostedRepository::KEYS + %w[name bucket]).freeze
     # The architecture directories an `any` package goes into when the
     # repository has none yet.
     ARCHITECTURES = %w[x86_64 aarch64].freeze
@@ -131,6 +131,12 @@ module NativePackages
       end
       puts "Published #{remaining.length} package#{"s" unless remaining.length == 1} to #{directory}. Install with:", *instructions(infos.values.map { |info| info.fetch("pkgname") }.uniq).map { |line| "  #{line}" }
     end
+
+    # Packages and their signatures, which are written once; the databases
+    # change.
+    def immutable = published.flat_map { |path| [path, Pathname.new("#{path}.sig")] }.select(&:file?)
+
+    def entry_points = Pathname.glob(directory / "*/#{repository}.{db,files}{,.tar.gz}{,.sig}").sort
 
     def instructions(packages = [name])
       fingerprint = OpenPGP.fingerprint(settings.fetch("signing_key"), "signing_key")

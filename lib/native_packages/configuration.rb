@@ -193,6 +193,7 @@ module NativePackages
       AptRepository.validate(data)
       DnfRepository.validate(data)
       PacmanRepository.validate(data)
+      Bucket.check_overlaps(data.slice("apt", "dnf", "pacman"))
       FlatpakRepository.validate(data)
       project.repositories
       true
