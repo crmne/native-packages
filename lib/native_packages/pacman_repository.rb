@@ -14,6 +14,7 @@ module NativePackages
   # the same file, as are REPO.files and REPO.files.tar.gz. Beside the
   # architectures goes the public key (REPO.asc) for users to trust.
   class PacmanRepository < HostedRepository
+    SECTION = "pacman"
     KEYS = (HostedRepository::KEYS + %w[name]).freeze
     # The architecture directories an `any` package goes into when the
     # repository has none yet.
@@ -28,10 +29,6 @@ module NativePackages
       settings = data["pacman"]
       return if settings.nil?
       check(settings, "pacman", KEYS)
-    end
-
-    def initialize(configuration)
-      super(configuration, configuration.data.fetch("pacman") { raise Error, "configure pacman to publish --to pacman" })
     end
 
     # The fields of the package at `path`, from its .PKGINFO: single values
@@ -132,15 +129,15 @@ module NativePackages
         end
         write(directory / "#{repository}.asc", signing.public_key(armor: true))
       end
-      puts "Published #{remaining.length} package#{"s" unless remaining.length == 1} to #{directory}. Install with:", *instructions.map { |line| "  #{line}" }
+      puts "Published #{remaining.length} package#{"s" unless remaining.length == 1} to #{directory}. Install with:", *instructions(infos.values.map { |info| info.fetch("pkgname") }.uniq).map { |line| "  #{line}" }
     end
 
-    def instructions
+    def instructions(packages = [name])
       fingerprint = OpenPGP.fingerprint(settings.fetch("signing_key"), "signing_key")
       ["curl -fsSL #{url}/#{repository}.asc | sudo pacman-key --add -",
         "sudo pacman-key --lsign-key #{fingerprint}",
         "printf '\\n[#{repository}]\\nSigLevel = Required\\nServer = #{url}/$arch\\n' | sudo tee -a /etc/pacman.conf",
-        "sudo pacman -Syu #{name}"]
+        "sudo pacman -Syu #{packages.join(' ')}"]
     end
 
     private

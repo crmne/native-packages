@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The install instructions printed after publishing name the packages just
+  published.
+
 ## 0.13.0 (2026-12-05)
 
 - Publish a signed pacman repository for Arch Linux with

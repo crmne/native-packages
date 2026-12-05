@@ -12,6 +12,7 @@ module NativePackages
   # by this class without Debian's own tools. Beside them go the public key
   # (NAME.gpg) and a deb822 NAME.sources file for users to install.
   class AptRepository < HostedRepository
+    SECTION = "apt"
     KEYS = (HostedRepository::KEYS + %w[name suite component]).freeze
     WORD = /\A[a-z0-9][a-z0-9._-]*\z/
     # The order apt-ftparchive writes; other fields follow in their own order.
@@ -24,10 +25,6 @@ module NativePackages
       %w[suite component].each do |key|
         raise Error, "apt.#{key}: use lowercase letters, digits, dots, underscores or hyphens" if settings.key?(key) && !WORD.match?(settings[key].to_s)
       end
-    end
-
-    def initialize(configuration)
-      super(configuration, configuration.data.fetch("apt") { raise Error, "configure apt to publish --to apt" })
     end
 
     def suite = settings.fetch("suite", "stable")
@@ -104,10 +101,11 @@ module NativePackages
 
     def publish(debs, secret: nil, passphrase: nil)
       raise Error, "the build contains no deb packages to publish --to apt" if debs.empty?
-      debs.each do |path|
+      names = debs.map do |path|
         package = self.class.fields(self.class.control(path)).fetch("Package")
         prefix = package.start_with?("lib") ? package[0, 4] : package[0]
         place(path, directory / "pool" / component / prefix / package / path.basename)
+        package
       end
       entries = Pathname.glob(directory / "pool/**/*.deb").sort.to_h do |path|
         control = self.class.control(path)
@@ -116,14 +114,14 @@ module NativePackages
       end
       entries = prune(entries) { |left, right| self.class.compare(left, right) }
       signer(secret: secret, passphrase: passphrase).session { |signing| write_indexes(entries, signing) }
-      puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions.map { |line| "  #{line}" }
+      puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions(names.uniq).map { |line| "  #{line}" }
     end
 
-    def instructions
+    def instructions(packages = [name])
       ["sudo install -d -m 0755 /etc/apt/keyrings",
         "sudo curl -fsSLo /etc/apt/keyrings/#{repository}.gpg #{url}/#{repository}.gpg",
         "sudo curl -fsSLo /etc/apt/sources.list.d/#{repository}.sources #{url}/#{repository}.sources",
-        "sudo apt update && sudo apt install #{name}"]
+        "sudo apt update && sudo apt install #{packages.join(' ')}"]
     end
 
     private

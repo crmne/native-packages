@@ -151,7 +151,7 @@ class AptRepositoryTest < Minitest::Test
     build = configure
     error = assert_raises(NativePackages::Error) { capture_io { build.publish(output, ["apt"]) } }
     assert_includes error.message, "build belongs to another project/configuration"
-    other = NativePackages::AptRepository.new(build.configuration)
+    other = NativePackages::AptRepository.for(build.configuration)
     error = assert_raises(NativePackages::Error) do
       capture_io { other.publish([output / "packages/linux-amd64/deb/sample-app_1.2.3_amd64.deb"], secret: OpenPGPTestKey.key.last) }
     end
@@ -161,6 +161,9 @@ class AptRepositoryTest < Minitest::Test
   def test_validation
     @data["apt"]["signing_key"] = "a" * 40
     assert configure.configuration.validate
+    repository = NativePackages::AptRepository.for(configure.configuration)
+    assert_equal "sudo apt update && sudo apt install sample-app", repository.instructions.last
+    assert_equal "sudo apt update && sudo apt install first-app second-app", repository.instructions(%w[first-app second-app]).last
     [
       [-> { @data["apt"]["url"] = "http://example.org/apt" }, "apt.url"],
       [-> { @data["apt"].delete("directory") }, "apt.directory"],

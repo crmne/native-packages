@@ -27,10 +27,12 @@ module NativePackages
       end
     end
 
+    def self.for(configuration) = new(configuration)
+
     def initialize(configuration)
       settings = configuration.data.fetch("flatpak", {})["repository"]
       raise Error, "configure flatpak.repository to publish --to flatpak" unless settings
-      super(configuration, settings)
+      super(settings, root: configuration.root, package: configuration.name)
       @flatpak = Flatpak.new(configuration)
     end
 

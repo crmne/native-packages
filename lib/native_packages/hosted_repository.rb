@@ -33,9 +33,18 @@ module NativePackages
       OpenPGP.fingerprint(settings["signing_key"], "#{label}.signing_key")
     end
 
-    def initialize(configuration, settings)
-      @root = configuration.root
-      @name = configuration.name
+    # The repository a project's configuration sets up under SECTION.
+    def self.for(configuration)
+      settings = configuration.data.fetch(self::SECTION) { raise Error, "configure #{self::SECTION} to publish --to #{self::SECTION}" }
+      new(settings, root: configuration.root, package: configuration.name)
+    end
+
+    # `settings` is the repository's section, with its directory relative to
+    # `root`. `package`, the app's package name, is the default repository
+    # name; a repository shared by several apps names itself.
+    def initialize(settings, root:, package: nil)
+      @root = Pathname.new(root)
+      @name = package
       @settings = settings
       @directory = Pathname.new(settings.fetch("directory")).expand_path(root)
     end
@@ -46,7 +55,7 @@ module NativePackages
     # The name of the files users install (key, source list) and of the
     # repository itself, shared by every app that publishes into it. Defaults
     # to the package name.
-    def repository = settings.fetch("name", name)
+    def repository = settings.fetch("name") { name or raise Error, "#{self.class::SECTION}.name: name the repository" }
 
     def signer(secret: nil, passphrase: nil)
       OpenPGP.new(OpenPGP.fingerprint(settings.fetch("signing_key"), "signing_key"), secret: secret, passphrase: passphrase)

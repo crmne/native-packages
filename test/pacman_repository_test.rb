@@ -172,7 +172,7 @@ class PacmanRepositoryTest < Minitest::Test
     assert configure.configuration.validate
     @data["pacman"].delete("name")
     assert configure.configuration.validate
-    assert_equal "sample-app", NativePackages::PacmanRepository.new(configure.configuration).repository
+    assert_equal "sample-app", NativePackages::PacmanRepository.for(configure.configuration).repository
     [
       [-> { @data["pacman"]["url"] = "http://example.org/arch" }, "pacman.url"],
       [-> { @data["pacman"].delete("directory") }, "pacman.directory"],

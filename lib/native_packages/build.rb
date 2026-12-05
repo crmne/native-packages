@@ -439,13 +439,13 @@ module NativePackages
             run "gh", "release", "upload", "v#{manifest.fetch('version')}", *paths, checksums, "--repo", project.repository, "--clobber"
           end
         elsif destination == "apt"
-          AptRepository.new(configuration).publish(packages(manifest, output, "deb"), **signing)
+          AptRepository.for(configuration).publish(packages(manifest, output, "deb"), **signing)
         elsif destination == "dnf"
-          DnfRepository.new(configuration).publish(packages(manifest, output, "rpm"), **signing)
+          DnfRepository.for(configuration).publish(packages(manifest, output, "rpm"), **signing)
         elsif destination == "pacman"
-          PacmanRepository.new(configuration).publish(packages(manifest, output, "archlinux"), **signing)
+          PacmanRepository.for(configuration).publish(packages(manifest, output, "archlinux"), **signing)
         elsif destination == "flatpak"
-          FlatpakRepository.new(configuration).publish(packages(manifest, output, "flatpak"), **signing)
+          FlatpakRepository.for(configuration).publish(packages(manifest, output, "flatpak"), **signing)
         elsif destination == "snapcraft"
           Snap.new(configuration).publish(packages(manifest, output, "snap"))
         else

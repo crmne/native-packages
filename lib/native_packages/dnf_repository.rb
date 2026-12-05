@@ -8,6 +8,7 @@ module NativePackages
   # beside it as repomd.xml.asc. Beside them go the public key (NAME.asc) and
   # a NAME.repo file for users to install.
   class DnfRepository < HostedRepository
+    SECTION = "dnf"
     TAGS = { 1000 => "name", 1001 => "version", 1002 => "release", 1003 => "epoch", 1022 => "arch", 1044 => "sourcerpm" }.freeze
     # Signature header tags for DSA, RSA, PGP, GPG and OpenPGP signatures.
     SIGNATURES = [267, 268, 1002, 1005, 278].freeze
@@ -15,10 +16,6 @@ module NativePackages
     def self.validate(data)
       settings = data["dnf"]
       check(settings, "dnf", KEYS + %w[name]) unless settings.nil?
-    end
-
-    def initialize(configuration)
-      super(configuration, configuration.data.fetch("dnf") { raise Error, "configure dnf to publish --to dnf" })
     end
 
     # The name, version, release, epoch and architecture of the RPM at
@@ -96,9 +93,10 @@ module NativePackages
     def publish(rpms, secret: nil, passphrase: nil)
       raise Error, "the build contains no rpm packages to publish --to dnf" if rpms.empty?
       raise Error, "install createrepo_c to publish --to dnf" unless available?("createrepo_c")
-      rpms.each do |path|
-        self.class.header(path)
+      names = rpms.map do |path|
+        header = self.class.header(path)
         place(path, directory / "packages" / path.basename)
+        header.fetch("name")
       end
       entries = Pathname.glob(directory / "packages/*.rpm").sort.to_h do |path|
         header = self.class.header(path)
@@ -121,11 +119,11 @@ module NativePackages
         gpgcheck=#{signed ? 1 : 0}
         gpgkey=#{url}/#{repository}.asc
       REPO
-      puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions.map { |line| "  #{line}" }
+      puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions(names.uniq).map { |line| "  #{line}" }
     end
 
-    def instructions
-      ["sudo curl -fsSLo /etc/yum.repos.d/#{repository}.repo #{url}/#{repository}.repo", "sudo dnf install #{name}"]
+    def instructions(packages = [name])
+      ["sudo curl -fsSLo /etc/yum.repos.d/#{repository}.repo #{url}/#{repository}.repo", "sudo dnf install #{packages.join(' ')}"]
     end
   end
 end
