@@ -129,7 +129,8 @@ GitHub repository:
 | AUR group `aur` | `PUBLISH_AUR=true` | `AUR_SSH_KEY`, `AUR_KNOWN_HOSTS` |
 | Destination or group `homebrew` | `PUBLISH_HOMEBREW=true` | `HOMEBREW_TAP_SSH_KEY` or `HOMEBREW_TAP_GITHUB_TOKEN` |
 
-These steps run only with `publish: true`. For Homebrew, prefer a deploy key
+These steps run only with `publish: true` and a version that is not a
+prerelease; a prerelease only gets its release assets. For Homebrew, prefer a deploy key
 with write access to the tap alone (`gh repo deploy-key add KEY.pub --repo
 OWNER/homebrew-tap --allow-write`) stored as `HOMEBREW_TAP_SSH_KEY`: GitHub URLs in that step then go over SSH,
 checked against GitHub's published host keys. A token

@@ -102,6 +102,17 @@ class WorkflowTargetsTest < Minitest::Test
     assert_includes stdout, "has no apt, dnf or pacman section with a bucket"
   end
 
+  # publish refuses every destination but github for a prerelease, so the
+  # workflow attaches prerelease assets and publishes nothing else.
+  def test_only_the_release_assets_publish_for_a_prerelease
+    steps = @workflow.fetch("jobs").fetch("packages").fetch("steps").select { |step| step["run"].to_s.include?("publish --from") }
+    downstream = steps.reject { |step| step.fetch("run").include?("--to github") }
+    assert_equal ["Publish hosted repositories", "Publish AUR recipes", "Publish Homebrew recipe"], downstream.map { |step| step["name"] }
+    downstream.each { |step| assert_includes step.fetch("if"), "!contains(inputs.version, '-')", step["name"] }
+    attach = steps.find { |step| step["name"] == "Attach packages to GitHub release" }
+    refute_includes attach.fetch("if"), "contains(inputs.version"
+  end
+
   def homebrew_step(env)
     home = @root / "home"
     bin = @root / "bin"

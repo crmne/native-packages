@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The reusable `package.yml` workflow no longer runs the AUR and Homebrew
+  steps for a prerelease, which `publish` refuses: a prerelease only gets its
+  release assets. Before, a prerelease built with a configuration that has no
+  AUR repository failed with "unknown target: aur".
+
 - The reusable `package.yml` workflow publishes hosted APT, DNF and pacman
   repositories that have a `bucket`, right after attaching the release assets,
   when the repository variable `PUBLISH_HOSTED` is `true` and the version is

@@ -231,7 +231,7 @@ jobs:
           done
           native-packages --config "$CONFIG" publish --from dist/native-packages --to "$HOSTED" "${target_args[@]}"
       - name: Publish AUR recipes
-        if: inputs.publish && inputs.version != '' && vars.PUBLISH_AUR == 'true'
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_AUR == 'true'
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
           AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
@@ -254,7 +254,7 @@ jobs:
           done
           native-packages --config "$CONFIG" publish --from dist/native-packages --to aur "${target_args[@]}"
       - name: Publish Homebrew recipe
-        if: inputs.publish && inputs.version != '' && vars.PUBLISH_HOMEBREW == 'true'
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOMEBREW == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
