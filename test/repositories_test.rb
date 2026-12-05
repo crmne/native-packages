@@ -199,6 +199,36 @@ class PackageRepositoriesTest < Minitest::Test
     assert JSON.parse(output).first.key?("remote_error")
   end
 
+  # A package that was never published has an empty repository, as a new
+  # AUR package does: no branch to clone, so the first publication starts it.
+  def test_first_publication_into_an_empty_repository
+    empty = @root / "empty.git"
+    command("git", "init", "--bare", "--initial-branch=main", empty)
+    configure(@entry.merge("url" => "file://#{empty}", "push_url" => "file://#{empty}"))
+    output, = capture_io { assert @manager.status("sample", json: true) }
+    row = JSON.parse(output).first
+    assert_equal "not published yet", row.fetch("upstream_state")
+    assert_nil row["upstream_version"]
+    refute row.key?("remote_error")
+    output, = capture_io { assert @manager.status("sample") }
+    assert_match(/^sample\s+not published yet\s+not prepared/, output)
+    stage
+    diff, = capture_io { @manager.diff("sample") }
+    assert_includes diff, "+version=9.8.7"
+    capture_subprocess_io { @manager.publish("sample") }
+    assert_equal "version=9.8.7", command("git", "--git-dir", empty, "show", "main:pkg/sample-app/recipe")
+    assert_equal "1", command("git", "--git-dir", empty, "rev-list", "--count", "main")
+    assert_equal "pkg/sample-app/recipe", command("git", "--git-dir", empty, "ls-tree", "-r", "--name-only", "main")
+    output, = capture_io { assert @manager.status("sample", json: true) }
+    assert_equal "9.8.7", JSON.parse(output).first.fetch("upstream_version")
+    # The next release updates the now published branch as usual.
+    Packages.generate(@output, metadata.merge("VERSION" => "9.8.8"))
+    capture_subprocess_io { @manager.stage("sample", @output) }
+    capture_subprocess_io { @manager.publish("sample") }
+    assert_equal "version=9.8.8", command("git", "--git-dir", empty, "show", "main:pkg/sample-app/recipe")
+    assert_equal "2", command("git", "--git-dir", empty, "rev-list", "--count", "main")
+  end
+
   def test_manual_destinations_are_listed_without_being_published
     configure({ "url" => "https://example.org/upload", "publish" => "manual", "notes" => "Native upload required" })
     output, = capture_io { assert @manager.status("sample", json: true) }

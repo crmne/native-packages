@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Publish a package's first version into an empty repository, such as the AUR
+  repository of a package that was never published: native-packages starts
+  the configured branch with the package's files as its first commit, where
+  cloning used to fail with "Remote branch master not found". `status`
+  reports such a destination as "not published yet".
+
 - The reusable `package.yml` workflow no longer runs the AUR and Homebrew
   steps for a prerelease, which `publish` refuses: a prerelease only gets its
   release assets. Before, a prerelease built with a configuration that has no

@@ -62,9 +62,21 @@ module NativePackages
       output.strip
     end
 
+    # Whether the remote has no refs at all, as the repository of a package
+    # that was never published (a new AUR package's, for one).
+    def empty_remote?(name, url) = git(name, "ls-remote", url).empty?
+
+    # Whether `ref` exists in the checkout.
+    def ref?(name, ref) = git(name, "rev-parse", "--verify", "--quiet", "#{ref}^{commit}", allow_failure: true).last.success?
+
+    # The ID of the empty tree, which a first publication's diff starts from.
+    def empty_tree(name) = git(name, "hash-object", "-t", "tree", "--stdin")
+
     def refresh(name, entry)
       cache.mkpath
       path = checkout(name)
+      @empty ||= {}
+      @empty[name] = empty_remote?(name, entry.fetch("url"))
       if path.exist?
         raise Error, "#{path} is not a managed checkout" unless (path / ".git").directory?
         unless git(name, "remote", "get-url", "upstream") == entry.fetch("url") &&
@@ -74,15 +86,22 @@ module NativePackages
         end
       else
         path.dirname.mkpath
-        git(name, "clone", "--filter=blob:none", "--depth=1", "--no-checkout", "--origin", "upstream",
-            "--branch", entry.fetch("branch"), entry.fetch("url"), path)
+        if @empty[name]
+          # Nothing to clone: start the configured branch, unborn, to push it.
+          git(name, "init", "--initial-branch=#{entry.fetch('branch')}", path)
+          git(name, "remote", "add", "upstream", entry.fetch("url"))
+        else
+          git(name, "clone", "--filter=blob:none", "--depth=1", "--no-checkout", "--origin", "upstream",
+              "--branch", entry.fetch("branch"), entry.fetch("url"), path)
+        end
         git(name, "remote", "add", "origin", entry.fetch("fork_url", entry.fetch("url")))
         git(name, "remote", "set-url", "--push", "origin", entry.fetch("push_url", entry.fetch("url")))
         unless entry.fetch("package_path") == "."
           git(name, "sparse-checkout", "set", "--cone", entry.fetch("package_path"), ".github")
         end
-        git(name, "checkout", "--detach", "upstream/#{entry.fetch('branch')}")
+        git(name, "checkout", "--detach", "upstream/#{entry.fetch('branch')}") unless @empty[name]
       end
+      return path if @empty[name]
       [entry.fetch("branch"), entry["status_branch"]].compact.uniq.each do |branch|
         git(name, "fetch", "--depth=1", "upstream", "+refs/heads/#{branch}:refs/remotes/upstream/#{branch}")
       end
@@ -208,16 +227,22 @@ module NativePackages
       end
       git(name, "check-ref-format", "--branch", branch)
       remote = remote_head(name, branch)
-      base = "upstream/#{entry.fetch('branch')}"
-      if remote && branch != entry.fetch("branch")
-        git(name, "fetch", "--depth=1", "origin", "+refs/heads/#{branch}:refs/remotes/origin/#{branch}")
-        base = "origin/#{branch}"
-      end
-      prevent_downgrade(name, repository_version(name, entry, base), version)
-      prevent_downgrade(name, repository_version(name, entry, "upstream/#{entry.fetch('branch')}"), version)
-      base_commit = git(name, "rev-parse", base)
       local_branch = "packaging/#{name}/#{version}-#{SecureRandom.hex(4)}"
-      git(name, "switch", "-c", local_branch, base)
+      if @empty[name]
+        # A first publication: the package's files become the first commit.
+        base_commit = empty_tree(name)
+        git(name, "switch", "--orphan", local_branch)
+      else
+        base = "upstream/#{entry.fetch('branch')}"
+        if remote && branch != entry.fetch("branch")
+          git(name, "fetch", "--depth=1", "origin", "+refs/heads/#{branch}:refs/remotes/origin/#{branch}")
+          base = "origin/#{branch}"
+        end
+        prevent_downgrade(name, repository_version(name, entry, base), version)
+        prevent_downgrade(name, repository_version(name, entry, "upstream/#{entry.fetch('branch')}"), version)
+        base_commit = git(name, "rev-parse", base)
+        git(name, "switch", "-c", local_branch, base)
+      end
       # Compute every destination before writing; a symlink must never redirect a copy.
       destinations = sources.to_h { |relative, file| [contained_path(path, relative), file] }
       destinations.each do |target, source|
@@ -277,7 +302,8 @@ module NativePackages
         end
         raise Error, "#{name}: unstaged edits exist; review and git add them first" unless git(name, "diff", "--name-only").empty?
         raise Error, "#{name}: untracked files exist in the checkout" unless git(name, "ls-files", "--others", "--exclude-standard").empty?
-        head = git(name, "rev-parse", "HEAD")
+        # Empty before a first publication's commit.
+        head = git(name, "rev-parse", "--verify", "--quiet", "HEAD", allow_failure: true).first.strip
         remote = remote_head(name, record.fetch("destination_branch"))
         unless remote == record["remote_commit"] || remote == head
           _, ancestry = git(name, "merge-base", "--is-ancestor", remote || "", head, allow_failure: true)
@@ -395,7 +421,11 @@ module NativePackages
             refresh(name, entry) unless offline
             if (checkout(name) / ".git").directory?
               row["upstream_branch"] = entry.fetch("status_branch", entry.fetch("branch"))
-              row["upstream_version"] = repository_version(name, entry, "upstream/#{row.fetch('upstream_branch')}")
+              if ref?(name, "upstream/#{row.fetch('upstream_branch')}")
+                row["upstream_version"] = repository_version(name, entry, "upstream/#{row.fetch('upstream_branch')}")
+              else
+                row["upstream_state"] = "not published yet"
+              end
               row["local_changes"] = !git(name, "status", "--porcelain").empty?
             else
               row["remote_error"] = "not fetched (offline)"
@@ -416,7 +446,7 @@ module NativePackages
       else
         puts "TARGET         UPSTREAM       LOCAL                  OPEN REQUESTS"
         rows.each do |row|
-          version = row["remote_error"] ? "unknown" : row["upstream_version"] || (entries.fetch(row.fetch("target"))["branch"] ? "absent" : "manual")
+          version = row["remote_error"] ? "unknown" : row["upstream_version"] || row["upstream_state"] || (entries.fetch(row.fetch("target"))["branch"] ? "absent" : "manual")
           puts "#{row.fetch('target').ljust(14)} #{version.ljust(14)} #{[row['local_version'], row['local_state']].compact.join(' ').ljust(22)} #{Array(row['requests']).map { |request| request.fetch('url') }.join(' ')}"
           %w[remote_error request_error notes].each { |key| puts "  #{row[key]}" if row[key] }
         end
