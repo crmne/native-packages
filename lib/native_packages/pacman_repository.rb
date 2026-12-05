@@ -15,7 +15,6 @@ module NativePackages
   # architectures goes the public key (REPO.asc) for users to trust.
   class PacmanRepository < HostedRepository
     KEYS = (HostedRepository::KEYS + %w[name]).freeze
-    REPOSITORY = /\A[a-z0-9][a-z0-9_-]*\z/
     # The architecture directories an `any` package goes into when the
     # repository has none yet.
     ARCHITECTURES = %w[x86_64 aarch64].freeze
@@ -29,18 +28,11 @@ module NativePackages
       settings = data["pacman"]
       return if settings.nil?
       check(settings, "pacman", KEYS)
-      if settings.key?("name") && !REPOSITORY.match?(settings["name"].to_s)
-        raise Error, "pacman.name: use lowercase letters, digits, underscores or hyphens"
-      end
     end
 
     def initialize(configuration)
       super(configuration, configuration.data.fetch("pacman") { raise Error, "configure pacman to publish --to pacman" })
-      @package = configuration.name
     end
-
-    # The repository's section name in pacman.conf, and its database's name.
-    def repository = settings.fetch("name", name)
 
     # The fields of the package at `path`, from its .PKGINFO: single values
     # as strings, repeatable ones as arrays.
@@ -148,7 +140,7 @@ module NativePackages
       ["curl -fsSL #{url}/#{repository}.asc | sudo pacman-key --add -",
         "sudo pacman-key --lsign-key #{fingerprint}",
         "printf '\\n[#{repository}]\\nSigLevel = Required\\nServer = #{url}/$arch\\n' | sudo tee -a /etc/pacman.conf",
-        "sudo pacman -Syu #{@package}"]
+        "sudo pacman -Syu #{name}"]
     end
 
     private

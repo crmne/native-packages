@@ -70,7 +70,7 @@ flatpak:
 | `signing_key` | Required. The signing key's full fingerprint. |
 | `keep` | APT, DNF and pacman only. How many versions of each package and architecture to keep. Defaults to `3`. |
 | `suite`, `component` | APT only. Default to `stable` and `main`. |
-| `name` | pacman only. The repository's section in `pacman.conf` and its database's name. Defaults to the package name. |
+| `name` | APT, DNF and pacman only. The repository's name: it names the key and source files users download, APT's `Origin` and `Label`, and the section in `.repo` files and `pacman.conf`. Defaults to the package name; set it when several apps share the repository. |
 | `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to the package name) and an `https://` homepage. |
 
 ## 3. Publish
@@ -96,8 +96,10 @@ publishing one app leaves the others' packages listed. For this to hold, the
 directory must contain everything already published before you publish into
 it: when the repository lives in object storage rather than a Git checkout,
 download it first, publish, then upload it, and let one release publish at a
-time. Use the same signing key for every app, and give the pacman repository a
-`name` of its own rather than an app's.
+time. Use the same signing key for every app, and give each repository the
+same `name` in every app's configuration, such as the name of your site,
+rather than an app's: users then add one `example.sources`, `example.repo` or
+`[example]` section and get every app from it.
 
 ## APT
 

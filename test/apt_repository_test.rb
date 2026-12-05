@@ -115,6 +115,7 @@ class AptRepositoryTest < Minitest::Test
   # packages the others published too.
   def test_keeps_other_projects_packages_in_a_shared_directory
     signed
+    @data["apt"]["name"] = "example"
     build, output = build("1.2.3")
     publish(build, output)
     @data["nfpm"]["name"] = "other-app"
@@ -125,6 +126,10 @@ class AptRepositoryTest < Minitest::Test
     assert_path_exists repository / "pool/main/s/sample-app/sample-app_1.2.3_amd64.deb"
     packages = (repository / "dists/stable/main/binary-amd64/Packages").read
     assert_equal ["other-app 4.5.6", "sample-app 1.2.3"], packages.scan(/^Package: (.*)\nVersion: (.*)$/).map { |row| row.join(" ") }.sort
+    # Both apps share the repository's name, not their own.
+    assert_equal %w[dists example.gpg example.sources pool], repository.children.map { |path| path.basename.to_s }.sort
+    assert_includes (repository / "example.sources").read, "Signed-By: /etc/apt/keyrings/example.gpg\n"
+    assert_includes (repository / "dists/stable/Release").read, "Origin: example\nLabel: example\n"
   end
 
   def test_refuses_to_replace_a_published_package_with_different_bytes
@@ -162,6 +167,7 @@ class AptRepositoryTest < Minitest::Test
       [-> { @data["apt"]["keep"] = 0 }, "apt.keep"],
       [-> { @data["apt"]["signing_key"] = "ABCD1234" }, "apt.signing_key"],
       [-> { @data["apt"]["suite"] = "Stable Release" }, "apt.suite"],
+      [-> { @data["apt"]["name"] = "My Repo" }, "apt.name"],
       [-> { @data["apt"]["key_file"] = "key.asc" }, "unknown fields key_file"],
       [-> { @data["repositories"] = { "apt" => { "publish" => "manual", "url" => "https://example.org" } } }, "repositories.apt"]
     ].each do |change, message|

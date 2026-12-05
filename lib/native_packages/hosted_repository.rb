@@ -12,6 +12,8 @@ module NativePackages
     include Support
     KEYS = %w[directory url keep signing_key].freeze
     KEEP = 3
+    # A repository name: a file name and, for DNF and pacman, a section name.
+    NAME = /\A[a-z0-9][a-z0-9_-]*\z/
     attr_reader :root, :name, :settings, :directory
 
     # Checks the settings shared by every hosted repository, under `label`.
@@ -25,6 +27,9 @@ module NativePackages
       end
       keep = settings.fetch("keep", KEEP)
       raise Error, "#{label}.keep: expected how many versions of each package to keep (1 or more)" unless keep.is_a?(Integer) && keep.positive?
+      if settings.key?("name") && !NAME.match?(settings["name"].to_s)
+        raise Error, "#{label}.name: use lowercase letters, digits, underscores or hyphens"
+      end
       OpenPGP.fingerprint(settings["signing_key"], "#{label}.signing_key")
     end
 
@@ -37,6 +42,11 @@ module NativePackages
 
     def url = settings.fetch("url").chomp("/")
     def keep = settings.fetch("keep", KEEP)
+
+    # The name of the files users install (key, source list) and of the
+    # repository itself, shared by every app that publishes into it. Defaults
+    # to the package name.
+    def repository = settings.fetch("name", name)
 
     def signer(secret: nil, passphrase: nil)
       OpenPGP.new(OpenPGP.fingerprint(settings.fetch("signing_key"), "signing_key"), secret: secret, passphrase: passphrase)

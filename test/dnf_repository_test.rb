@@ -103,6 +103,7 @@ class DnfRepositoryTest < Minitest::Test
   # in packages/, whichever project published it.
   def test_keeps_other_projects_packages_in_a_shared_directory
     createrepo
+    @data["dnf"]["name"] = "example"
     build, output = build("1.2.3")
     ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
     capture_io { build.publish(output, ["dnf"]) }
@@ -110,13 +111,19 @@ class DnfRepositoryTest < Minitest::Test
     @data["nfpm"]["contents"] = [{ "src" => "@PAYLOAD@/sample.txt", "dst" => "/usr/share/other-app/sample.txt" }]
     build, output = build("4.5.6", name: "other")
     ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
-    capture_io { build.publish(output, ["dnf"]) }
+    stdout = capture_io { build.publish(output, ["dnf"]) }.first
     repository = @root / "site/rpm"
     assert_equal %w[other-app-4.5.6-1.x86_64.rpm sample-app-1.2.3-1.x86_64.rpm],
       (repository / "packages").children.map { |path| path.basename.to_s }.sort
     primary = Pathname.glob(repository / "repodata/*primary.xml.gz").first
     index = primary ? Zlib.gunzip(primary.binread) : (repository / "repodata/repomd.xml").read
     %w[sample-app other-app].each { |name| assert_includes index, name }
+    # Both apps share the repository's name, not their own.
+    assert_equal %w[example.asc example.repo packages repodata], repository.children.map { |path| path.basename.to_s }.sort
+    assert (repository / "example.repo").read.start_with?("[example]\nname=example\nbaseurl=https://example.org/rpm\n")
+    assert_includes (repository / "example.repo").read, "gpgkey=https://example.org/rpm/example.asc\n"
+    assert_includes stdout, "sudo curl -fsSLo /etc/yum.repos.d/example.repo https://example.org/rpm/example.repo"
+    assert_includes stdout, "sudo dnf install other-app"
   end
 
   def test_reads_the_rpm_header
@@ -131,6 +138,11 @@ class DnfRepositoryTest < Minitest::Test
   def test_validation
     @data["dnf"]["signing_key"] = "a" * 64
     assert configure.configuration.validate
+    @data["dnf"]["name"] = "example"
+    assert configure.configuration.validate
+    @data["dnf"]["name"] = "Example Repo"
+    assert_includes assert_raises(NativePackages::Error) { configure.configuration.validate }.message, "dnf.name"
+    @data["dnf"]["name"] = "example"
     @data["dnf"]["keep"] = "3"
     assert_includes assert_raises(NativePackages::Error) { configure.configuration.validate }.message, "dnf.keep"
   end

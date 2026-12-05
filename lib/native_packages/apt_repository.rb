@@ -12,7 +12,7 @@ module NativePackages
   # by this class without Debian's own tools. Beside them go the public key
   # (NAME.gpg) and a deb822 NAME.sources file for users to install.
   class AptRepository < HostedRepository
-    KEYS = (HostedRepository::KEYS + %w[suite component]).freeze
+    KEYS = (HostedRepository::KEYS + %w[name suite component]).freeze
     WORD = /\A[a-z0-9][a-z0-9._-]*\z/
     # The order apt-ftparchive writes; other fields follow in their own order.
     FIELDS = %w[Package Version Architecture].freeze
@@ -121,8 +121,8 @@ module NativePackages
 
     def instructions
       ["sudo install -d -m 0755 /etc/apt/keyrings",
-        "sudo curl -fsSLo /etc/apt/keyrings/#{name}.gpg #{url}/#{name}.gpg",
-        "sudo curl -fsSLo /etc/apt/sources.list.d/#{name}.sources #{url}/#{name}.sources",
+        "sudo curl -fsSLo /etc/apt/keyrings/#{repository}.gpg #{url}/#{repository}.gpg",
+        "sudo curl -fsSLo /etc/apt/sources.list.d/#{repository}.sources #{url}/#{repository}.sources",
         "sudo apt update && sudo apt install #{name}"]
     end
 
@@ -146,13 +146,13 @@ module NativePackages
       write(dists / "Release", release(dists, architectures, indexes))
       signing.clearsign(dists / "Release", dists / "InRelease")
       signing.detach_sign(dists / "Release", dists / "Release.gpg")
-      write(directory / "#{name}.gpg", signing.public_key)
-      write(directory / "#{name}.sources", <<~SOURCES)
+      write(directory / "#{repository}.gpg", signing.public_key)
+      write(directory / "#{repository}.sources", <<~SOURCES)
         Types: deb
         URIs: #{url}
         Suites: #{suite}
         Components: #{component}
-        Signed-By: /etc/apt/keyrings/#{name}.gpg
+        Signed-By: /etc/apt/keyrings/#{repository}.gpg
       SOURCES
     end
 
@@ -167,9 +167,9 @@ module NativePackages
 
     def release(dists, architectures, indexes)
       epoch = ENV["SOURCE_DATE_EPOCH"] ? Integer(ENV.fetch("SOURCE_DATE_EPOCH")) : Time.now.to_i
-      lines = ["Origin: #{name}", "Label: #{name}", "Suite: #{suite}", "Codename: #{suite}",
+      lines = ["Origin: #{repository}", "Label: #{repository}", "Suite: #{suite}", "Codename: #{suite}",
         "Date: #{Time.at(epoch).utc.strftime('%a, %d %b %Y %H:%M:%S UTC')}", "Architectures: #{architectures.join(' ')}",
-        "Components: #{component}", "Description: #{name} packages"]
+        "Components: #{component}", "Description: #{repository} packages"]
       { "MD5Sum" => Digest::MD5, "SHA1" => Digest::SHA1, "SHA256" => Digest::SHA256 }.each do |label, digest|
         lines << "#{label}:"
         indexes.each { |relative| lines << " #{digest.file(dists / relative).hexdigest} #{(dists / relative).size} #{relative}" }

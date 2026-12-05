@@ -14,7 +14,7 @@ module NativePackages
 
     def self.validate(data)
       settings = data["dnf"]
-      check(settings, "dnf", KEYS) unless settings.nil?
+      check(settings, "dnf", KEYS + %w[name]) unless settings.nil?
     end
 
     def initialize(configuration)
@@ -109,23 +109,23 @@ module NativePackages
         # gzip, which every dnf and zypper reads; newer createrepo_c defaults to zstd.
         run "createrepo_c", "--quiet", "--no-database", "--general-compress-type=gz", directory
         signing.detach_sign(directory / "repodata/repomd.xml", directory / "repodata/repomd.xml.asc")
-        write(directory / "#{name}.asc", signing.public_key(armor: true))
+        write(directory / "#{repository}.asc", signing.public_key(armor: true))
       end
       signed = entries.values.all? { |_, header| header.fetch("signed") }
-      write(directory / "#{name}.repo", <<~REPO)
-        [#{name}]
-        name=#{name}
+      write(directory / "#{repository}.repo", <<~REPO)
+        [#{repository}]
+        name=#{repository}
         baseurl=#{url}
         enabled=1
         repo_gpgcheck=1
         gpgcheck=#{signed ? 1 : 0}
-        gpgkey=#{url}/#{name}.asc
+        gpgkey=#{url}/#{repository}.asc
       REPO
       puts "Published #{entries.length} package#{"s" unless entries.length == 1} to #{directory}. Install with:", *instructions.map { |line| "  #{line}" }
     end
 
     def instructions
-      ["sudo curl -fsSLo /etc/yum.repos.d/#{name}.repo #{url}/#{name}.repo", "sudo dnf install #{name}"]
+      ["sudo curl -fsSLo /etc/yum.repos.d/#{repository}.repo #{url}/#{repository}.repo", "sudo dnf install #{name}"]
     end
   end
 end

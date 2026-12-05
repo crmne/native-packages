@@ -14,6 +14,11 @@
   and pacman indexes list every package in the directory, whichever app
   published it.
 
+- Name a hosted APT or DNF repository with `name`, as for pacman, so that
+  apps sharing one repository write one `NAME.sources`, `NAME.repo` and public
+  key rather than one each. It defaults to the package name, as before, and
+  also sets APT's `Origin` and `Label`.
+
 ## 0.12.0 (2026-11-04)
 
 - Add the `flatpak` format for Linux binary targets. A top-level `flatpak`
