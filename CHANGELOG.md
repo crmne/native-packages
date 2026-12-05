@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 (2026-12-05)
 
 - Publish a signed pacman repository for Arch Linux with
   `publish --to pacman`. A `pacman` section takes the same fields as `apt`,

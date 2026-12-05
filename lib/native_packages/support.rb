@@ -12,7 +12,7 @@ require "tmpdir"
 require "yaml"
 
 module NativePackages
-  VERSION = "0.12.0"
+  VERSION = "0.13.0"
   class Error < StandardError; end
 
   module Support
