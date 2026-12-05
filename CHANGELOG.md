@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 (2026-12-05)
 
 - Publish hosted APT, DNF and pacman repositories straight into an
   S3-compatible bucket, such as Cloudflare R2 or Amazon S3, with a `bucket`
