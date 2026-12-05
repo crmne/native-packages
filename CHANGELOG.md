@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.1 (2026-12-05)
 
 - Publish a package's first version into an empty repository, such as the AUR
   repository of a package that was never published: native-packages starts
