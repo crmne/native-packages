@@ -43,7 +43,7 @@ class AptRepositoryTest < Minitest::Test
     fingerprint
   end
 
-  def build(version)
+  def build(version, name: version)
     build = configure
     missing = %w[nfpm readelf].reject { |tool| build.available?(tool) }
     skip "requires #{missing.join(', ')}" unless missing.empty?
@@ -52,7 +52,7 @@ class AptRepositoryTest < Minitest::Test
     rescue NativePackages::Error => error
       skip "requires a working nFPM #{NativePackages::Configuration::NFPM_VERSION}: #{error.message}"
     end
-    output = @root / "dist" / version
+    output = @root / "dist" / name
     capture_io { build.run_build(value: version, output: output) }
     [build, output]
   end
@@ -109,6 +109,22 @@ class AptRepositoryTest < Minitest::Test
       assert_includes Open3.capture3(*gpg, "--verify", (dists / "Release.gpg").to_s, (dists / "Release").to_s).first, "VALIDSIG #{fingerprint[-40..]}"
       Open3.capture3("gpgconf", "--homedir", home, "--kill", "all")
     end
+  end
+
+  # Several projects share one repository: each publication indexes the
+  # packages the others published too.
+  def test_keeps_other_projects_packages_in_a_shared_directory
+    signed
+    build, output = build("1.2.3")
+    publish(build, output)
+    @data["nfpm"]["name"] = "other-app"
+    @data["nfpm"]["contents"] = [{ "src" => "@PAYLOAD@/sample.txt", "dst" => "/usr/share/other-app/sample.txt" }]
+    build, output = build("4.5.6", name: "other")
+    publish(build, output)
+    repository = @root / "site/apt"
+    assert_path_exists repository / "pool/main/s/sample-app/sample-app_1.2.3_amd64.deb"
+    packages = (repository / "dists/stable/main/binary-amd64/Packages").read
+    assert_equal ["other-app 4.5.6", "sample-app 1.2.3"], packages.scan(/^Package: (.*)\nVersion: (.*)$/).map { |row| row.join(" ") }.sort
   end
 
   def test_refuses_to_replace_a_published_package_with_different_bytes

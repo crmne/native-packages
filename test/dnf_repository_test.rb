@@ -32,7 +32,7 @@ class DnfRepositoryTest < Minitest::Test
     NativePackages::Build.new(NativePackages::Configuration.new(@root / "native-packages.yaml"))
   end
 
-  def build(version)
+  def build(version, name: version)
     skip "requires gpg" unless OpenPGPTestKey.available?
     @data["dnf"]["signing_key"] = OpenPGPTestKey.key.first
     build = configure
@@ -43,7 +43,7 @@ class DnfRepositoryTest < Minitest::Test
     rescue NativePackages::Error => error
       skip "requires a working nFPM #{NativePackages::Configuration::NFPM_VERSION}: #{error.message}"
     end
-    output = @root / "dist" / version
+    output = @root / "dist" / name
     capture_io { build.run_build(value: version, output: output) }
     [build, output]
   end
@@ -97,6 +97,26 @@ class DnfRepositoryTest < Minitest::Test
       assert_includes status, "VALIDSIG #{OpenPGPTestKey.key.first}"
       Open3.capture3("gpgconf", "--homedir", home, "--kill", "all")
     end
+  end
+
+  # Several projects share one repository: createrepo_c indexes every RPM
+  # in packages/, whichever project published it.
+  def test_keeps_other_projects_packages_in_a_shared_directory
+    createrepo
+    build, output = build("1.2.3")
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    capture_io { build.publish(output, ["dnf"]) }
+    @data["nfpm"]["name"] = "other-app"
+    @data["nfpm"]["contents"] = [{ "src" => "@PAYLOAD@/sample.txt", "dst" => "/usr/share/other-app/sample.txt" }]
+    build, output = build("4.5.6", name: "other")
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    capture_io { build.publish(output, ["dnf"]) }
+    repository = @root / "site/rpm"
+    assert_equal %w[other-app-4.5.6-1.x86_64.rpm sample-app-1.2.3-1.x86_64.rpm],
+      (repository / "packages").children.map { |path| path.basename.to_s }.sort
+    primary = Pathname.glob(repository / "repodata/*primary.xml.gz").first
+    index = primary ? Zlib.gunzip(primary.binread) : (repository / "repodata/repomd.xml").read
+    %w[sample-app other-app].each { |name| assert_includes index, name }
   end
 
   def test_reads_the_rpm_header

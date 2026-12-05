@@ -87,6 +87,18 @@ holds, removes versions beyond `keep`, and rewrites and signs the indexes. A
 file that is already published can only be published again unchanged. Then
 commit and push the directory.
 
+### One repository for several apps
+
+Several apps can publish into the same directories. The APT, DNF and pacman
+indexes are rebuilt from every package in the directory, whichever app
+published it, and `keep` counts versions of each package separately, so
+publishing one app leaves the others' packages listed. For this to hold, the
+directory must contain everything already published before you publish into
+it: when the repository lives in object storage rather than a Git checkout,
+download it first, publish, then upload it, and let one release publish at a
+time. Use the same signing key for every app, and give the pacman repository a
+`name` of its own rather than an app's.
+
 ## APT
 
 `publish --to apt` copies each `.deb` into `pool/main/h/hello/` and writes

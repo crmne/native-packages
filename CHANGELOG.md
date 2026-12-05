@@ -10,6 +10,10 @@
   as `repo-add` would, with real files instead of links so static hosts can
   serve them.
 
+- Document that several apps can share one hosted repository: the APT, DNF
+  and pacman indexes list every package in the directory, whichever app
+  published it.
+
 ## 0.12.0 (2026-11-04)
 
 - Add the `flatpak` format for Linux binary targets. A top-level `flatpak`
