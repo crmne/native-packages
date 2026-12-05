@@ -9,15 +9,19 @@ module NativePackages
       "ppc64" => [21, 2, 2], "ppc64le" => [21, 2, 1], "s390x" => [22, 2, 2],
       "riscv64" => [243, 2, 1], "loong64" => [258, 2, 1] }.freeze
     PE_ARCHES = { "386" => 0x14c, "amd64" => 0x8664, "arm64" => 0xaa64 }.freeze
+    # Debian package names for common libraries. RPMs need none: they
+    # depend on the library itself, its soname capability, which Fedora and
+    # openSUSE both provide under their own package names (libgcc on one,
+    # libgcc_s1 on the other).
     LIBRARIES = {
-      "libgcc_s.so.1" => { "deb" => "libgcc-s1", "rpm" => "libgcc" },
-      "libstdc++.so.6" => { "deb" => "libstdc++6", "rpm" => "libstdc++" },
-      "libasound.so.2" => { "deb" => "libasound2", "rpm" => "alsa-lib" },
-      "libpulse.so.0" => { "deb" => "libpulse0", "rpm" => "pulseaudio-libs" },
-      "libpulse-simple.so.0" => { "deb" => "libpulse0", "rpm" => "pulseaudio-libs" },
-      "libpipewire-0.3.so.0" => { "deb" => "libpipewire-0.3-0", "rpm" => "pipewire-libs" },
-      "libssl.so.3" => { "deb" => "libssl3", "rpm" => "openssl-libs" },
-      "libcrypto.so.3" => { "deb" => "libssl3", "rpm" => "openssl-libs" }
+      "libgcc_s.so.1" => { "deb" => "libgcc-s1" },
+      "libstdc++.so.6" => { "deb" => "libstdc++6" },
+      "libasound.so.2" => { "deb" => "libasound2" },
+      "libpulse.so.0" => { "deb" => "libpulse0" },
+      "libpulse-simple.so.0" => { "deb" => "libpulse0" },
+      "libpipewire-0.3.so.0" => { "deb" => "libpipewire-0.3-0" },
+      "libssl.so.3" => { "deb" => "libssl3" },
+      "libcrypto.so.3" => { "deb" => "libssl3" }
     }.freeze
     attr_reader :root
 
@@ -74,11 +78,13 @@ module NativePackages
       binaries = paths.select { |path| path.binread(4) == "\x7fELF" }
       raise Error, "Linux target contains no ELF binaries" if binaries.empty?
       required, versions, interpreters = [], [], []
+      wide = false
       bundled = binaries.map { |path| path.basename.to_s }
       binaries.each do |path|
         header = path.binread(20)
         machine = header.byteslice(18, 2)&.unpack1(header.getbyte(5) == 2 ? "S>" : "S<")
         raise Error, "wrong ELF architecture: #{path}" unless [machine, header.getbyte(4), header.getbyte(5)] == expected
+        wide ||= header.getbyte(4) == 2
         dynamic = capture("readelf", "-d", path)
         required.concat(dynamic.scan(/Shared library: \[([^\]]+)\]/).flatten)
         bundled.concat(dynamic.scan(/Library soname: \[([^\]]+)\]/).flatten)
@@ -105,6 +111,8 @@ module NativePackages
         external.each do |library|
           next if /\A(?:lib(?:c|m|dl|rt|pthread|resolv)\.so\.|ld-linux)/.match?(library)
           dependency = @libraries[library]&.[](format)
+          # The soname capability rpm itself would record (rpmdeps).
+          dependency ||= "#{library}()#{wide ? '(64bit)' : ''}" if format == "rpm"
           raise Error, "add libraries.#{library}.#{format} and declare runtime-loaded dependencies" unless dependency
           depends << dependency
         end

@@ -310,9 +310,14 @@ libraries:
     rpm: libexample
 ```
 
-Mappings extend the built-in DEB/RPM table. A mapping for an existing library
+Mappings extend the built-in DEB table. A mapping for an existing library
 replaces that library's mapping, so include both formats if needed. Verify
 package names against your supported distribution versions.
+
+An RPM needs no mapping: it depends on each linked library's soname
+capability (`libexample.so.1()(64bit)` for a 64-bit binary), as rpm's own
+dependency generator does. Fedora and openSUSE both provide that capability,
+whatever each names the package. An `rpm` mapping names a package instead.
 
 ## Revisions and version checks
 
