@@ -1,0 +1,147 @@
+/* native-packages home page. Type and colour come from the theme
+   (Inter, the indigo brand); terminal panels use the launch film's navy
+   in both themes. Everything is scoped under .np. */
+
+.np {
+  --np-panel: #0d0e1a;
+  --np-panel-bar: #181a34;
+  --np-panel-line: #2b2e52;
+  --np-panel-text: #e8e9f6;
+  --np-panel-dim: #a3a6c4;
+  --np-key: #a5b4fc;
+  --np-ok: #6ee7b7;
+  color: var(--vp-c-text-1);
+  font: 400 17px/1.6 var(--vp-font-family-base);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 32px 112px;
+}
+.np *, .np *::before, .np *::after { box-sizing: border-box; min-width: 0; }
+.np a { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.np a:hover { color: var(--vp-c-brand-2); }
+.np h2 { margin: 0 0 16px; font-size: clamp(26px, 3vw, 34px); line-height: 1.15; letter-spacing: -0.02em; font-weight: 700; border: 0; padding: 0; text-wrap: balance; }
+.np h3 { margin: 0 0 10px; font-size: 19px; line-height: 1.3; font-weight: 600; }
+.np p { margin: 0 0 14px; }
+.np :not(pre) > code { font: 500 0.86em var(--vp-font-family-mono); background: var(--vp-c-bg-soft); border-radius: 4px; padding: 2px 5px; overflow-wrap: anywhere; }
+
+/* Hero */
+.np-hero { text-align: center; max-width: 880px; margin: 0 auto; }
+.np-mark { width: 72px; height: 72px; margin: 0 auto 24px; display: block; }
+.np-hero h1 { margin: 0; font-size: clamp(34px, 5.4vw, 60px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; text-wrap: balance; }
+.np-sub { margin: 22px auto 0 !important; max-width: 640px; font-size: clamp(17px, 1.6vw, 20px); color: var(--vp-c-text-2); text-wrap: pretty; }
+.np-install { margin: 32px auto 0; max-width: 460px; text-align: left; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg-soft); }
+.np-cmd { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 18px; }
+.np-cmd code { flex: 1 1 auto; overflow-x: auto; white-space: nowrap; font: 500 15px/1.4 var(--vp-font-family-mono); color: var(--vp-c-text-1); background: none !important; padding: 0 !important; }
+.np-ps { color: var(--vp-c-brand-1); margin-right: 6px; user-select: none; }
+.np-copy { flex: none; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: var(--vp-c-brand-3); color: var(--vp-c-white, #fff); font: 600 14px var(--vp-font-family-base); cursor: pointer; }
+.np-copy:hover { background: var(--vp-c-brand-2); }
+.np-copy:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
+.np-req { margin: 10px 0 0 !important; font-size: 14px; color: var(--vp-c-text-2); }
+.np-star { margin: 18px 0 0 !important; display: flex; justify-content: center; }
+.np-after { margin: 14px 0 0 !important; font-size: 14px; color: var(--vp-c-text-2); }
+.np-film { margin: 48px auto 0; max-width: 880px; }
+.np-film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; background: var(--np-panel); border: 1px solid var(--vp-c-divider); }
+
+/* Panels: terminals and files */
+.np-panel { margin: 0; border-radius: 12px; background: var(--np-panel); border: 1px solid var(--np-panel-line); overflow: hidden; }
+.np-panel::before { content: attr(data-title); display: block; padding: 9px 16px; background: var(--np-panel-bar); border-bottom: 1px solid var(--np-panel-line); font: 500 12.5px var(--vp-font-family-mono); color: var(--np-panel-dim); }
+.np-panel pre { margin: 0; padding: 16px 18px; overflow-x: auto; background: none; }
+.np-panel pre code { display: block; font: 400 13px/1.65 var(--vp-font-family-mono); color: var(--np-panel-text); background: none; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.np-panel .k { color: var(--np-key); }
+.np-panel .s { color: #c4b5fd; }
+.np-panel .f { color: #fff; font-weight: 700; }
+.np-panel .p { color: #818cf8; }
+.np-panel .d { color: var(--np-panel-dim); }
+.np-panel .ok { color: var(--np-ok); }
+.np-panel figcaption { padding: 10px 18px 14px; border-top: 1px solid var(--np-panel-line); font-size: 13.5px; line-height: 1.5; color: var(--np-panel-dim); }
+.np-panel figcaption a { color: var(--np-key); }
+.np-panel figcaption code { background: rgba(255, 255, 255, 0.08) !important; color: var(--np-panel-text); }
+
+/* Problem and scenes */
+.np-problem, .np-scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: center; margin-top: 112px; }
+.np-scene { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); margin-top: 96px; }
+.np-text p { color: var(--vp-c-text-2); }
+.np-text p:first-of-type { color: var(--vp-c-text-1); }
+.np-note { font-size: 15px; }
+
+/* Apps */
+.np-apps { margin-top: 128px; }
+.np-lede { color: var(--vp-c-text-2); max-width: 680px; }
+.np-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+.np-cards article { border: 1px solid var(--vp-c-divider); border-radius: 12px; padding: 20px; background: var(--vp-c-bg-soft); display: flex; flex-direction: column; }
+.np-cards h3 a { color: var(--vp-c-text-1); text-decoration: none; }
+.np-what { font-size: 14px; color: var(--vp-c-text-2); }
+.np-num { font-size: 16px; line-height: 1.4; }
+.np-num b { display: block; font-size: 22px; letter-spacing: -0.015em; color: var(--vp-c-brand-1); }
+.np-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.np-chips span { font: 500 12px/1 var(--vp-font-family-mono); padding: 5px 7px; border-radius: 5px; background: var(--vp-c-default-soft, rgba(127, 127, 127, 0.12)); color: var(--vp-c-text-2); white-space: nowrap; }
+.np-src { margin-top: auto !important; padding-top: 6px; font-size: 14px; }
+
+/* Everything else */
+.np-more { margin-top: 128px; }
+.np-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-top: 28px; }
+.np-groups dl, .np-skip dl { margin: 0; }
+.np-groups dl > div { padding: 12px 0; border-top: 1px solid var(--vp-c-divider); }
+.np dt { font-weight: 600; }
+.np dd { margin: 2px 0 0; color: var(--vp-c-text-2); font-size: 15px; }
+.np-formats { margin-top: 48px; }
+.np-formats table { display: table; width: 100%; border-collapse: collapse; margin: 0; font-size: 15px; }
+.np-formats th, .np-formats td { border: 0; border-top: 1px solid var(--vp-c-divider); padding: 12px 16px 12px 0; text-align: left; vertical-align: top; background: none; }
+.np-formats tr { background: none !important; }
+.np-formats th { width: 110px; font-weight: 600; color: var(--vp-c-text-1); }
+.np-formats td { color: var(--vp-c-text-2); }
+
+/* Things you don't have to run */
+.np-skip { margin-top: 112px; }
+.np-skip dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.np-skip dl > div { border: 1px solid var(--vp-c-divider); border-radius: 12px; padding: 18px 20px; }
+
+/* Close */
+.np-close { margin-top: 128px; text-align: center; }
+.np-close h2 { font-size: clamp(30px, 4vw, 44px); }
+
+@media (max-width: 1100px) {
+  .np-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 959px) {
+  .np-problem, .np-scene { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 80px; }
+  .np-scene .np-text { order: -1; }
+  .np-groups, .np-skip dl { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 640px) {
+  .np { padding: 40px 18px 80px; font-size: 16px; }
+  .np-cards { grid-template-columns: minmax(0, 1fr); }
+  .np-cmd { padding: 8px 8px 8px 14px; }
+  .np-cmd code { font-size: 13.5px; }
+  .np-panel pre code { font-size: 11.5px; }
+  .np-apps, .np-more, .np-close { margin-top: 88px; }
+}
+.np-also { margin-top: 20px !important; color: var(--vp-c-text-2); font-size: 15px; }
+
+/* The theme hero's name, in the logo's indigo ramp: its deeper faces on
+   light, its lighter ones on dark. */
+:root { --vp-home-hero-name-background: linear-gradient(120deg, #4f46e5 30%, #818cf8); }
+.dark { --vp-home-hero-name-background: linear-gradient(120deg, #818cf8 30%, #a5b4fc); }
+
+/* Under the theme's hero: the quiet notes, then the film. */
+.np { padding-top: 0; }
+.np-intro { text-align: center; }
+.np-intro .np-after { margin: 0 !important; }
+
+/* The theme's hero, centred like the other project sites
+   (as jekyll-vitepress.dev's home page does). */
+.VPHome .VPHero { padding-bottom: 24px; }
+.VPHome .VPHero .container { justify-content: center; }
+.VPHome .VPHero .main { max-width: 1040px; width: 100%; margin: 0 auto; text-align: center; }
+.VPHome .VPHero .heading { align-items: center; }
+.VPHome .VPHero .name,
+.VPHome .VPHero .text { max-width: none; margin-left: auto; margin-right: auto; text-wrap: balance; }
+.VPHome .VPHero .tagline { max-width: 680px; margin-left: auto; margin-right: auto; text-wrap: balance; }
+.VPHome .VPHero .actions,
+.VPHome .VPHeroCta,
+.VPHome .VPHeroSocial { justify-content: center; }
+.VPHome .VPHeroInstall { margin-left: auto; margin-right: auto; }
+@media (min-width: 481px) { .VPHome .VPHeroInstallCommand { font-size: 17px; } }
+/* The logo above the name, as before the theme hero, at 80 px. */
+.VPHome .VPHero .hero-logo { display: flex; justify-content: center; margin: 0 auto 24px; }
+.VPHome .VPHero .hero-logo-image { width: 80px; height: 80px; max-width: none; }

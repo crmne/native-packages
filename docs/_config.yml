@@ -71,6 +71,9 @@ jekyll_vitepress:
     enabled: true
     pattern: https://github.com/crmne/native-packages/edit/main/docs/:path
     text: Edit this page on GitHub
+  nav_cta:
+    text: Get started
+    url: /getting-started/
   github_star:
     enabled: true
     repository: crmne/native-packages

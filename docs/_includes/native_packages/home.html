@@ -1,0 +1,250 @@
+<div class="np">
+<div class="np-intro">
+  <p class="np-after">Or use the <a href="{{ '/github-actions/' | relative_url }}">GitHub Actions workflow</a> · <a href="{{ '/configuration/' | relative_url }}">Configuration</a> · <a href="https://github.com/crmne/native-packages">Source</a></p>
+  <figure class="np-film">
+    <video controls muted loop playsinline preload="metadata" poster="{{ '/assets/images/launch-film-poster.jpg' | relative_url }}" aria-label="native-packages in under a minute: ZapFast, then a pile of packaging files becomes one configuration">
+      <source src="{{ '/assets/videos/launch-film.mp4' | relative_url }}" type="video/mp4">
+    </video>
+  </figure>
+</div>
+
+<section class="np-problem">
+  <div class="np-text">
+    <h2>Every format wants its own files</h2>
+    <p>Debian wants a control file, Fedora a spec, Arch a PKGBUILD, Windows a WiX source, Homebrew a cask. Each release, you edit the version and the checksums in all of them.</p>
+    <p>native-packages keeps one file. You bring the compiled app; it writes the rest.</p>
+    <p class="np-note">This is the whole configuration from the <a href="{{ '/getting-started/' | relative_url }}">getting started guide</a>. Add a target or a format, and the same file builds it.</p>
+  </div>
+  <figure class="np-panel" data-title="native-packages.yaml">
+<pre><code><span class="k">schema:</span> 1
+<span class="k">tool:</span>
+  <span class="k">version:</span> <span class="s">'0.14.0'</span>
+  <span class="k">nfpm:</span> <span class="s">'2.47.0'</span>
+
+<span class="k">nfpm:</span>
+  <span class="k">name:</span> hello
+  <span class="k">description:</span> A small greeting application
+  <span class="k">maintainer:</span> Your Name &lt;you@example.com&gt;
+  <span class="k">license:</span> MIT
+  <span class="k">contents:</span>
+    - <span class="k">src:</span> <span class="s">'@PAYLOAD@/hello'</span>
+      <span class="k">dst:</span> /usr/bin/hello
+      <span class="k">file_info:</span>
+        <span class="k">mode:</span> 0755
+
+<span class="k">targets:</span>
+  <span class="k">linux-amd64:</span>
+    <span class="k">platform:</span> linux
+    <span class="k">arch:</span> amd64
+    <span class="k">libc:</span> glibc
+    <span class="k">formats:</span> [<span class="f">deb</span>, <span class="f">rpm</span>]
+    <span class="k">input:</span>
+      <span class="k">kind:</span> file
+      <span class="k">local:</span> dist/hello</code></pre>
+  </figure>
+</section>
+
+<section class="np-scene">
+  <figure class="np-panel" data-title="your laptop">
+<pre><code><span class="p">$</span> native-packages doctor
+<span class="d">Configuration and packaging tools are ready. Build checks input files and package contents.</span>
+<span class="p">$</span> native-packages build --version 1.2.3
+<span class="d">using deb packager...
+created package: dist/packages/…/linux-amd64/deb/hello_1.2.3_amd64.deb
+using rpm packager...
+created package: dist/packages/…/linux-amd64/rpm/hello-1.2.3-1.x86_64.rpm</span>
+<span class="ok">Checked hello 1.2.3
+Built 2 packages in dist/packages/1.2.3</span>
+<span class="p">$</span> find dist/packages/1.2.3 -type f
+<span class="d">dist/packages/1.2.3/build.json
+dist/packages/1.2.3/packages/linux-amd64/deb/hello_1.2.3_amd64.deb
+dist/packages/1.2.3/packages/linux-amd64/rpm/hello-1.2.3-1.x86_64.rpm
+dist/packages/1.2.3/packaging-checksums.txt
+dist/packages/1.2.3/recipes/release.json</span></code></pre>
+    <figcaption>A real run of the config above, with native-packages 0.14.0 and nFPM 2.47.0. Long temporary paths are shortened.</figcaption>
+  </figure>
+  <div class="np-text">
+    <h2>Build every package on your laptop</h2>
+    <p><code>doctor</code> checks the tools each format needs. <code>build</code> reads your binaries without running them, adds their library and glibc requirements to DEB and RPM, and writes the packages with their checksums and a build record.</p>
+    <p>Local builds need no GitHub release and no credentials.</p>
+  </div>
+</section>
+
+<section class="np-scene">
+  <figure class="np-panel" data-title=".github/workflows/release.yml">
+<pre><code><span class="k">packaging:</span>
+  <span class="k">needs:</span> release
+  <span class="k">permissions:</span>
+    <span class="k">contents:</span> write
+  <span class="k">uses:</span> crmne/native-packages/.github/workflows/package.yml@v0.14.0
+  <span class="k">with:</span>
+    <span class="k">version:</span> ${{ "{{" }} github.ref_name }}
+    <span class="k">publish:</span> true
+  <span class="k">secrets:</span> inherit</code></pre>
+    <figcaption>From the <a href="{{ '/github-actions/' | relative_url }}">GitHub Actions guide</a>. Locally, the same step is <code>native-packages publish --from dist/packages/1.2.3 --to github</code>.</figcaption>
+  </figure>
+  <div class="np-text">
+    <h2>Publish the build you tested</h2>
+    <p>Add one job to your release workflow. It builds from your release assets and attaches every package to the release.</p>
+    <p>Before uploading, it checks every file's hash, the configuration, and the targets and formats you require. What you tested is what users download.</p>
+  </div>
+</section>
+
+<section class="np-scene">
+  <figure class="np-panel" data-title="native-packages.yaml">
+<pre><code><span class="k">apt:</span>
+  <span class="k">url:</span> https://packages.example.org/apt
+  <span class="k">name:</span> example
+  <span class="k">signing_key:</span> 0123456789ABCDEF0123456789ABCDEF01234567
+  <span class="k">bucket:</span>
+    <span class="k">endpoint:</span> https://ACCOUNT_ID.r2.cloudflarestorage.com
+    <span class="k">name:</span> packages
+    <span class="k">prefix:</span> apt
+
+<span class="p">$</span> native-packages publish --from dist/packages/1.2.3 --to apt,dnf,pacman</code></pre>
+    <figcaption>From <a href="{{ '/hosted-repositories/' | relative_url }}">Hosted package repositories</a>. DNF and pacman take the same fields.</figcaption>
+  </figure>
+  <div class="np-text">
+    <h2>Your users update with apt, dnf and pacman</h2>
+    <p>A download from a release is installed once and forgotten. A repository brings every update through the package manager your users already run.</p>
+    <p>native-packages writes signed APT, DNF, pacman and Flatpak repositories as static files for GitHub Pages or any web host, or straight into an S3-compatible bucket such as Cloudflare R2. Several apps can share one.</p>
+  </div>
+</section>
+
+<section class="np-scene">
+  <figure class="np-panel" data-title="after each release">
+<pre><code><span class="p">$</span> native-packages stage aur dist/packages/1.2.3/recipes
+<span class="p">$</span> native-packages diff aur
+<span class="p">$</span> native-packages publish aur
+<span class="p">$</span> native-packages status aur</code></pre>
+    <figcaption>From the <a href="{{ '/commands/#manage-downstream-recipes' | relative_url }}">command reference</a>. For Omarchy, <code>omarchy-recipe</code> writes the first recipe once.</figcaption>
+  </figure>
+  <div class="np-text">
+    <h2>AUR, Homebrew and Omarchy recipes stay current</h2>
+    <p>Your recipe templates get each release's version, download URLs and checksums. You review the diff and publish.</p>
+    <p>Omarchy's bot updates its package by itself once your first recipe is in. <a href="{{ '/distribution-recipes/' | relative_url }}">Distribution recipes</a> and <a href="{{ '/omarchy/' | relative_url }}">Omarchy packages</a> walk through both.</p>
+  </div>
+</section>
+
+<section class="np-apps">
+  <h2>Apps that ship with it</h2>
+  <p class="np-lede">What one release of each app gets from its <code>native-packages.yaml</code>. Counted on 5 December 2026 from each app's configuration and latest release.</p>
+  <div class="np-cards">
+    <article>
+      <h3><a href="https://github.com/crmne/spotifast">Spotifast</a></h3>
+      <p class="np-what">A Spotify client. 11,259 stars.</p>
+      <p class="np-num"><b>9 packages and 4 recipes</b> from one 258-line file</p>
+      <p class="np-chips"><span>AppImage ×2</span><span>DEB ×2</span><span>RPM ×2</span><span>MSI ×2</span><span>DMG</span><span>AUR ×3</span><span>Homebrew</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/spotifast/releases/tag/v0.17.3">v0.17.3 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/crmne/zapfast">ZapFast</a></h3>
+      <p class="np-what">A WhatsApp client. 5,612 stars.</p>
+      <p class="np-num"><b>9 packages and 4 recipes</b> from one 238-line file</p>
+      <p class="np-chips"><span>AppImage ×2</span><span>DEB ×2</span><span>RPM ×2</span><span>MSI ×2</span><span>DMG</span><span>AUR ×3</span><span>Homebrew</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/zapfast/releases/tag/v0.21.3">v0.21.3 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/pch/rawmakase">Rawmakase</a></h3>
+      <p class="np-what">A RAW photo editor, by Piotr Chmolowski. 1,758 stars.</p>
+      <p class="np-num"><b>10 packages and 1 recipe</b> from one 256-line file</p>
+      <p class="np-chips"><span>AppImage ×2</span><span>DEB ×2</span><span>RPM ×2</span><span>DMG ×2</span><span>Inno Setup ×2</span><span>Homebrew</span></p>
+      <p class="np-src"><a href="https://github.com/pch/rawmakase/releases/tag/v0.11.0">v0.11.0 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/crmne/hyprmoncfg">hyprmoncfg</a></h3>
+      <p class="np-what">Arranges Hyprland monitors. 489 stars.</p>
+      <p class="np-num"><b>4 packages and 3 recipes</b> from one 242-line file</p>
+      <p class="np-chips"><span>DEB ×2</span><span>RPM ×2</span><span>AUR ×3</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/hyprmoncfg/releases/tag/v1.30.1">v1.30.1 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/pch/omafeed">Omafeed</a></h3>
+      <p class="np-what">An RSS reader for Omarchy, by Piotr Chmolowski. 90 stars.</p>
+      <p class="np-num"><b>4 packages</b> from one 64-line file</p>
+      <p class="np-chips"><span>DEB ×2</span><span>RPM ×2</span></p>
+      <p class="np-src"><a href="https://github.com/pch/omafeed/releases/tag/v0.3.1">v0.3.1 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/crmne/omastats">Omastats</a></h3>
+      <p class="np-what">A system monitor for the Omarchy bar. 70 stars.</p>
+      <p class="np-num"><b>4 packages</b> from one 65-line file</p>
+      <p class="np-chips"><span>DEB ×2</span><span>RPM ×2</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/omastats/releases/tag/v1.9.2">v1.9.2 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/crmne/tonepush">TonePush</a></h3>
+      <p class="np-what">An editor for Line 6 HX pedals. 41 stars.</p>
+      <p class="np-num"><b>11 packages and 5 recipes</b> from one 232-line file</p>
+      <p class="np-chips"><span>AppImage ×2</span><span>DEB ×2</span><span>RPM ×2</span><span>Flatpak ×2</span><span>MSI ×2</span><span>DMG</span><span>AUR ×3</span><span>Homebrew ×2</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/tonepush/releases/tag/v0.12.1">v0.12.1 release</a></p>
+    </article>
+    <article>
+      <h3><a href="https://github.com/crmne/chatwithwork-desktop">Chat with Work Desktop</a></h3>
+      <p class="np-what">Chat with Work on your computer. 12 stars.</p>
+      <p class="np-num"><b>8 packages and 5 recipes</b> from one 291-line file</p>
+      <p class="np-chips"><span>AppImage ×2</span><span>DEB ×2</span><span>RPM ×2</span><span>Flatpak ×2</span><span>AUR ×3</span><span>Homebrew ×2</span></p>
+      <p class="np-src"><a href="https://github.com/crmne/chatwithwork-desktop/releases/tag/v0.21.0">v0.21.0 release</a></p>
+    </article>
+  </div>
+  <p class="np-also">Also shipping with it: <a href="https://github.com/crmne/takt">Takt</a>, <a href="https://github.com/crmne/mqtt-alive-daemon">mqtt-alive-daemon</a>, <a href="https://github.com/1800alex/sonicfast">Sonicfast</a>, <a href="https://github.com/CIoudGuy/tidalfast">TIDALfast</a>, <a href="https://github.com/itsARCn/Resonix">Resonix</a> and <a href="https://github.com/search?q=path%3Anative-packages.yaml&amp;type=code">more on GitHub</a>.</p>
+</section>
+
+<section class="np-more">
+  <h2>Everything else it does</h2>
+  <div class="np-groups">
+    <div>
+      <h3>Catches mistakes before users do</h3>
+      <dl>
+        <div><dt><a href="{{ '/building-packages/' | relative_url }}">Reads your binaries</a></dt><dd>Checks the architecture and adds library and glibc requirements, without running anything.</dd></div>
+        <div><dt><a href="{{ '/commands/#doctor' | relative_url }}">Checks your tools</a></dt><dd><code>doctor</code> names what each format still needs.</dd></div>
+        <div><dt><a href="{{ '/publishing/' | relative_url }}">Hashes, end to end</a></dt><dd>Recorded at build, checked again before upload.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <h3>Signed where it counts</h3>
+      <dl>
+        <div><dt><a href="{{ '/apple-notarization/' | relative_url }}">macOS</a></dt><dd>Apple signing and notarization for apps and DMGs.</dd></div>
+        <div><dt><a href="{{ '/windows-signing/' | relative_url }}">Windows</a></dt><dd>Executables and installers signed with Azure Artifact Signing.</dd></div>
+        <div><dt><a href="{{ '/release-signing/' | relative_url }}">Updaters</a></dt><dd>Ed25519 release signatures and GitHub build attestations.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <h3>Fits your release</h3>
+      <dl>
+        <div><dt><a href="{{ '/publishing/' | relative_url }}">From release assets</a></dt><dd>Build from local files or the archives your release already has.</dd></div>
+        <div><dt><a href="{{ '/multi-platform/' | relative_url }}">Several runners, one release</a></dt><dd>DMGs on macOS, MSIs on Windows, combined into one result.</dd></div>
+        <div><dt><a href="{{ '/prereleases/' | relative_url }}">Prereleases</a></dt><dd>Alpha, beta and release candidate packages for DEB, RPM, AppImage, DMG and Inno Setup.</dd></div>
+      </dl>
+    </div>
+  </div>
+  <div class="np-formats">
+    <h3><a href="{{ '/platforms/' | relative_url }}">Every format it builds</a></h3>
+    <table>
+      <tbody>
+        <tr><th scope="row">Linux</th><td>DEB, RPM, AppImage, Flatpak bundles, snaps, Arch Linux packages, Alpine APK, IPK, source RPM</td></tr>
+        <tr><th scope="row">macOS</th><td>DMG, from your packaging script, built on macOS</td></tr>
+        <tr><th scope="row">Windows</th><td>MSIX, or MSI and Inno Setup installers from your packaging script, built on Windows</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="np-skip">
+  <h2>Things you don't have to run</h2>
+  <dl>
+    <div><dt>A package server</dt><dd>Repositories are static files or a bucket. Nothing to keep running.</dd></div>
+    <div><dt>Secrets for a local build</dt><dd>You need credentials only when you publish.</dd></div>
+    <div><dt>A new build system</dt><dd>You keep compiling your app the way you do now. native-packages starts from the result.</dd></div>
+  </dl>
+</section>
+
+<section class="np-close">
+  <h2>One config. Every package.</h2>
+  <div class="np-install">
+    <div class="np-cmd"><code><span class="np-ps">$</span> gem install native-packages</code><button type="button" class="np-copy" data-copy="gem install native-packages">Copy</button></div>
+  </div>
+  <p class="np-after"><a href="{{ '/getting-started/' | relative_url }}">Get started</a> · <a href="{{ '/configuration/' | relative_url }}">Configuration reference</a> · <a href="https://github.com/crmne/native-packages">Source on GitHub</a></p>
+</section>
+</div>
+<script src="{{ '/assets/js/native-packages-home.js' | relative_url }}" defer></script>

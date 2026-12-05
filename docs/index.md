@@ -1,85 +1,42 @@
 ---
 layout: home
 title: native-packages
-seo:
-  title: DEB, RPM, AppImage, DMG and MSI from one config
-description: Turn your built application into Linux packages, macOS disk images, and Windows installers. Publish releases from one configuration.
-permalink: /
+markdown_styles: false
 hero:
-  name: native-packages
-  text: Turn your app into installable packages
-  tagline: One configuration. Linux, macOS, and Windows. Build packages and publish them with every release.
-  actions:
-    - theme: brand
-      text: Get started
-      link: /getting-started/
-    - star: true
-  image:
+  logo:
     src: /assets/images/logo.svg
-    alt: native-packages logo
-    width: 320
-    height: 320
-features:
-  - icon: 📦
-    title: One configuration
-    details: Describe your app's files, package metadata, and build targets in a single YAML file.
-  - icon: 🐧
-    title: Linux packages
-    details: Create DEB, RPM, AppImage, Flatpak, Snap, Arch, Alpine, and IPK packages from your compatible Linux builds.
-  - icon: 🖥️
-    title: Native installers
-    details: Connect your macOS DMG script and your Windows MSI or Inno Setup script, or package Windows apps as MSIX.
-  - icon: 🚀
-    title: Release automation
-    details: Build from local files or release assets. Add packaging to GitHub Actions and upload the finished packages.
-  - icon: 🍺
-    title: AUR and Homebrew
-    details: Fill in versions, download URLs, and checksums in your recipes, then review and publish the updates.
-  - icon: 🔎
-    title: Verified builds
-    details: Check binary architecture and library requirements. Record file hashes and verify them before publishing.
+    alt: ""
+    width: 80
+    height: 80
+    size: 80
+  name: "native-packages:"
+  text: one config, every package.
+  tagline: You built the app. Describe it once in YAML, and get DEB, RPM, AppImage, Flatpak, DMG and MSI packages, attached to your GitHub release.
+  install:
+    command: gem install native-packages
+    label: Copy the install command
+seo:
+  title: "native-packages: cross-platform installers from one YAML"
+  full_title: true
+  share_title: "native-packages: one config, every package."
+  share_description: Describe your app once. Build DEB, RPM, AppImage, Flatpak, DMG and MSI, attach them to the release, and host signed repositories.
+  image:
+    path: /assets/images/social-card.png
+    alt: "native-packages: One config. Every package."
+    width: 1200
+    height: 630
+  software:
+    type: SoftwareApplication
+    category: DeveloperApplication
+    operating_system: Linux, macOS, Windows
+    repository: https://github.com/crmne/native-packages
+    language: Ruby
+    license: https://opensource.org/licenses/MIT
+    keywords: [deb, rpm, appimage, flatpak, dmg, msi, packaging, installer]
+description: Turn your built app into DEB, RPM, AppImage, Flatpak, DMG and MSI packages from one YAML file. Publish to GitHub releases and signed repositories.
+permalink: /
 ---
 
-<video class="hero-film" controls muted loop playsinline preload="metadata" poster="{{ '/assets/images/launch-film-poster.jpg' | relative_url }}" aria-label="native-packages in under a minute: ZapFast, then seventeen packaging files become one configuration" hidden>
-  <source src="{{ '/assets/videos/launch-film.mp4' | relative_url }}" type="video/mp4">
-</video>
-
-<style>
-  /* The theme sizes its hero for a square logo; the film is 16:9. */
-  .VPHero .hero-film {
-    display: block;
-    width: 100%;
-    max-width: 560px;
-    height: auto;
-    aspect-ratio: 16 / 9;
-    margin: 0 auto;
-    border-radius: 12px;
-    background: #0d0e1a;
-  }
-  .VPHero .image-container:has(.hero-film) {
-    width: 100%;
-    height: auto;
-    padding: 0 24px;
-    transform: none;
-  }
-  @media (max-width: 959px) {
-    .VPHero .image:has(.hero-film) {
-      margin: 0 0 32px;
-    }
-  }
-</style>
-
-<script>
-  // The theme's hero takes a picture; the film takes its place where
-  // scripts run, and the logo stays where they do not.
-  (function () {
-    var film = document.querySelector(".hero-film");
-    var slot = document.querySelector(".VPHero .image-container");
-    if (!film || !slot) return;
-    slot.replaceChildren(film);
-    film.hidden = false;
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      film.play().catch(function () {});
-    }
-  })();
-</script>
+{::nomarkdown}
+{% include native_packages/home.html %}
+{:/nomarkdown}
