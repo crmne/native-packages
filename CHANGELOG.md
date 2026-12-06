@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.3 (2026-12-06)
+
+- A pacman database lists only the newest version of each package. It listed
+  every version `keep` holds, and pacman reads the first entry it finds, so
+  it offered the older version and warned "database is inconsistent: version
+  mismatch". The older package files stay in the repository for downgrades.
+
 ## 0.14.2 (2026-12-06)
 
 - RPMs depend on the shared libraries a binary links by their soname
