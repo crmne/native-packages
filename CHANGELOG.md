@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.2 (2026-12-06)
+
+- RPMs depend on the shared libraries a binary links by their soname
+  capability, such as `libgcc_s.so.1()(64bit)`, as rpm's own dependency
+  generator does, instead of Fedora's package names. Fedora and openSUSE both
+  provide these, so an RPM that needed `libgcc` now installs on openSUSE,
+  where that package is called `libgcc_s1`. DEB dependencies are unchanged.
+
 ## 0.14.1 (2026-12-05)
 
 - Publish a package's first version into an empty repository, such as the AUR
