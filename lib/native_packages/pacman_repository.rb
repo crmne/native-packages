@@ -124,7 +124,13 @@ module NativePackages
           signature = Pathname.new("#{path}.sig")
           signature.delete if signature.exist?
         end
-        remaining.group_by { |path, _| path.dirname }.sort.each do |folder, rows|
+        # pacman reads one version of each package from a database, the first
+        # it finds, so the databases list only the newest: the older files
+        # stay beside it for downgrades, as `keep` says.
+        newest = remaining.group_by { |_, details| details.first }.values.to_h do |versions|
+          versions.max { |left, right| self.class.compare(left.last[1], right.last[1]) }
+        end
+        newest.group_by { |path, _| path.dirname }.sort.each do |folder, rows|
           write_databases(folder, rows.to_h, signing)
         end
         write(directory / "#{repository}.asc", signing.public_key(armor: true))

@@ -88,7 +88,9 @@ class PacmanRepositoryTest < Minitest::Test
     assert_equal (x86 / "example.files").binread, (x86 / "example.files.tar.gz").binread
 
     db = database(x86 / "example.db")
-    assert_equal ["sample-app-1.10.0-1/", "sample-app-1.10.0-1/desc", "sample-app-1.9.0-1/", "sample-app-1.9.0-1/desc"],
+    # pacman takes the first entry of a package it finds, so the database
+    # lists only the newest, and 1.9.0 stays on disk for downgrades.
+    assert_equal ["sample-app-1.10.0-1/", "sample-app-1.10.0-1/desc"],
       db.keys.map { |key| db[key] == :directory ? "#{key.chomp('/')}/" : key }.sort
     package = x86 / "sample-app-1.10.0-1-x86_64.pkg.tar.zst"
     desc = db.fetch("sample-app-1.10.0-1/desc")
