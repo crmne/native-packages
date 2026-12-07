@@ -16,7 +16,7 @@ module NativePackages
     include Staging
     # nFPM architecture => Flatpak architecture.
     ARCHES = { "amd64" => "x86_64", "arm64" => "aarch64" }.freeze
-    KEYS = %w[id runtime runtime_version sdk command finish_args metainfo branch runtime_repo repository].freeze
+    KEYS = %w[id runtime runtime_version sdk command finish_args metainfo branch runtime_repo repository startup_wm_class].freeze
     # Reverse-DNS: three or more elements, no hyphen in the last one.
     ID = /\A(?=.{1,255}\z)(?:[A-Za-z_][A-Za-z0-9_-]*\.){2,}[A-Za-z_][A-Za-z0-9_]*\z/
     RUNTIME = /\A(?:[A-Za-z_][A-Za-z0-9_-]*\.)+[A-Za-z_][A-Za-z0-9_]*\z/
@@ -63,6 +63,9 @@ module NativePackages
       end
       if settings.key?("metainfo") && !(settings["metainfo"].is_a?(String) && Pathname.new(settings["metainfo"]).relative?)
         raise Error, "flatpak.metainfo: expected a path relative to the configuration"
+      end
+      if settings.key?("startup_wm_class") && !(settings["startup_wm_class"].is_a?(String) && /\A[^\s=]+\z/.match?(settings["startup_wm_class"]))
+        raise Error, "flatpak.startup_wm_class: expected the window class the app reports, such as #{settings['id'] || 'org.example.App'}"
       end
       if settings.key?("runtime_repo") && !(settings["runtime_repo"].is_a?(String) && settings["runtime_repo"].start_with?("https://"))
         raise Error, "flatpak.runtime_repo: expected an https:// .flatpakrepo URL"
@@ -127,6 +130,20 @@ module NativePackages
       raise Error, "#{path.basename} does not hold app/#{id}/#{arch}/#{branch}" unless bytes.include?("app/#{id}/#{arch}/#{branch}".b)
     end
 
+    # Docks match a window to its desktop entry by StartupWMClass, and some
+    # apps report a different window class inside the sandbox, often the app
+    # ID: set it in the [Desktop Entry] group, replacing the package's own.
+    def with_startup_wm_class(lines, value)
+      group = nil
+      kept = lines.reject do |line|
+        group = line.strip if line.start_with?("[")
+        group == "[Desktop Entry]" && line.start_with?("StartupWMClass=")
+      end
+      header = kept.index { |line| line.strip == "[Desktop Entry]" }
+      raise Error, "flatpak.startup_wm_class: the desktop entry has no [Desktop Entry] group" unless header
+      kept.insert(header + 1, "StartupWMClass=#{value}\n")
+    end
+
     # Flatpak exports only desktop entries, icons and metainfo named after
     # the app ID, so rename the package's own to match.
     def integrate(files)
@@ -146,11 +163,13 @@ module NativePackages
           icons.each { |path| path.rename(path.dirname / "#{id}#{path.extname}") }
           lines = lines.map { |line| line.start_with?("Icon=") && line.delete_prefix("Icon=").strip == icon ? "Icon=#{id}\n" : line }
         end
+        lines = with_startup_wm_class(lines, settings["startup_wm_class"]) if settings["startup_wm_class"]
         desktop.delete
         write(files / "share/applications/#{id}.desktop", lines.join)
         details["desktop"] = "#{id}.desktop"
         details["icon"] = id if icon
       end
+      raise Error, "flatpak.startup_wm_class: the package installs no desktop entry" if settings["startup_wm_class"] && entries.empty?
       if settings["metainfo"]
         source = root / relative_path(settings["metainfo"])
         raise Error, "flatpak.metainfo: #{settings['metainfo']} does not exist" unless source.file?

@@ -156,6 +156,7 @@ flatpak:
 | `metainfo` | Optional AppStream file, installed as `ID.metainfo.xml`. It must declare `<id>ID</id>`. |
 | `branch` | Defaults to `stable`. |
 | `runtime_repo` | Optional `.flatpakrepo` URL from which `flatpak install` fetches a missing runtime. |
+| `startup_wm_class` | Optional window class the app reports inside the sandbox, often the app ID. It becomes the desktop entry's `StartupWMClass`, so docks match the window to the app. |
 | `repository` | Optional [self-hosted Flatpak repository](../_guides/hosted-repositories.md#flatpak) for `publish --to flatpak`. |
 
 The bundle holds the same `contents` as the other formats, with `/usr`

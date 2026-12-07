@@ -34,7 +34,7 @@ class FlatpakTest < Minitest::Test
       "targets" => { "linux-amd64" => { "platform" => "linux", "arch" => "amd64", "libc" => "static", "formats" => ["flatpak"],
         "input" => { "local" => "payload", "kind" => "directory" } } },
       "flatpak" => { "id" => ID, "runtime" => "org.freedesktop.Platform", "runtime_version" => "24.08", "sdk" => "org.freedesktop.Sdk",
-        "command" => "sample-app", "metainfo" => "packaging/sample.metainfo.xml",
+        "command" => "sample-app", "metainfo" => "packaging/sample.metainfo.xml", "startup_wm_class" => ID,
         "finish_args" => ["--socket=wayland", "--share=network", "--talk-name=org.freedesktop.Notifications"] } }
     @old_epoch = ENV["SOURCE_DATE_EPOCH"]
     ENV["SOURCE_DATE_EPOCH"] = "1767225600"
@@ -111,6 +111,7 @@ class FlatpakTest < Minitest::Test
       desktop = checkout / "files/share/applications/#{ID}.desktop"
       assert_includes desktop.read, "Icon=#{ID}\n"
       assert_includes desktop.read, "Exec=sample-app %U\n"
+      assert_includes desktop.read, "StartupWMClass=#{ID}\n"
       assert_path_exists checkout / "files/share/icons/hicolor/scalable/apps/#{ID}.svg"
       assert_path_exists checkout / "files/share/metainfo/#{ID}.metainfo.xml"
       assert_path_exists checkout / "export/share/applications/#{ID}.desktop"
@@ -119,6 +120,14 @@ class FlatpakTest < Minitest::Test
       refute_path_exists checkout / "files/share/applications/sample-app.desktop"
       refute_path_exists checkout / "files/etc"
     end
+  end
+
+  def test_sets_startup_wm_class_in_the_desktop_entry
+    flatpak = NativePackages::Flatpak.new(configure.configuration)
+    lines = ["[Desktop Entry]\n", "Name=Sample\n", "StartupWMClass=sample-app\n", "[Desktop Action New]\n", "StartupWMClass=kept\n"]
+    assert_equal ["[Desktop Entry]\n", "StartupWMClass=#{ID}\n", "Name=Sample\n", "[Desktop Action New]\n", "StartupWMClass=kept\n"],
+      flatpak.send(:with_startup_wm_class, lines, ID)
+    assert_equal ["[Desktop Entry]\n", "StartupWMClass=#{ID}\n", "Name=Sample\n"], flatpak.send(:with_startup_wm_class, ["[Desktop Entry]\n", "Name=Sample\n"], ID)
   end
 
   # Installs the bundle into a throwaway user installation and runs it, with
@@ -150,6 +159,7 @@ class FlatpakTest < Minitest::Test
       [-> { @data["flatpak"]["finish_args"] = ["--command=other"] }, "flatpak.finish_args"],
       [-> { @data["flatpak"]["finish_args"] = "--share=network" }, "flatpak.finish_args"],
       [-> { @data["flatpak"]["runtime_repo"] = "http://example.org/flathub.flatpakrepo" }, "flatpak.runtime_repo"],
+      [-> { @data["flatpak"]["startup_wm_class"] = "two words" }, "flatpak.startup_wm_class"],
       [-> { @data["flatpak"]["manifest"] = "flathub.yml" }, "unknown fields manifest"],
       [-> { @data.delete("flatpak") }, "need a top-level flatpak section"],
       [-> { @data["targets"]["linux-amd64"]["formats"] = ["deb"] }, "no target builds the flatpak format"],

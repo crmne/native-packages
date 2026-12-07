@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0 (unreleased)
+
+- `flatpak.startup_wm_class` sets the desktop entry's `StartupWMClass` in
+  the Flatpak, for apps whose window reports a different class inside the
+  sandbox, such as the app ID, so docks match the window to the app.
+
 ## 0.15.0
 
 - A Flatpak repository can live in an S3-compatible bucket, as APT, DNF and
