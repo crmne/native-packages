@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.15.0 (unreleased)
+
+- A Flatpak repository can live in an S3-compatible bucket, as APT, DNF and
+  pacman repositories can: set `flatpak.repository.bucket`. Several apps
+  publish into one shared OSTree repository, each from its own release,
+  under the bucket's lock. A release downloads only the repository's
+  metadata, imports its bundles, signs the commits and summary, and uploads
+  the new objects and deltas before the refs and summary that point at
+  them, so publishing one app never drops another's refs or objects.
+  Objects are never deleted from the bucket; static deltas to replaced
+  commits are deleted a release later. The summary, refs, `config`,
+  `.flatpakrepo` and `.flatpakref` are served with `max-age=60`, objects,
+  deltas and summaries as immutable.
+
+- `flatpak.repository.name` names the repository: its `.flatpakrepo` file
+  and the remote name in each app's `.flatpakref`, so apps sharing a
+  repository share one `.flatpakrepo`. It defaults to the package name, as
+  before. `publish --to flatpak` now prints the `flatpak remote-add` and
+  `flatpak install` lines.
+
+- The reusable `package.yml` workflow publishes a Flatpak repository with a
+  `bucket` together with the APT, DNF and pacman ones, and installs
+  `flatpak` and `ostree` for it.
+
 ## 0.14.3 (2026-12-06)
 
 - A pacman database lists only the newest version of each package. It listed

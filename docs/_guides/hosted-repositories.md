@@ -65,14 +65,14 @@ flatpak:
 
 | Field | Purpose |
 | --- | --- |
-| `directory` | Required, unless `bucket` is set. Where the repository is written, relative to the configuration file. With `bucket`, a working copy of the bucket, kept between publications to save downloads; a temporary directory if omitted. |
+| `directory` | Required, unless `bucket` is set. Where the repository is written, relative to the configuration file. With `bucket`, a working copy of the bucket, kept between publications to save downloads; a temporary directory if omitted. A Flatpak repository in a bucket always uses a temporary directory. |
 | `url` | Required. The `https://` URL at which that directory is served. |
 | `signing_key` | Required. The signing key's full fingerprint. |
 | `keep` | APT, DNF and pacman only. How many versions of each package and architecture to keep. Defaults to `3`. |
 | `suite`, `component` | APT only. Default to `stable` and `main`. |
-| `name` | APT, DNF and pacman only. The repository's name: it names the key and source files users download, APT's `Origin` and `Label`, and the section in `.repo` files and `pacman.conf`. Defaults to the package name; set it when several apps share the repository. |
-| `bucket` | APT, DNF and pacman only. Publish into an S3-compatible bucket; see [Publish to a bucket](#publish-to-a-bucket). |
-| `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to the package name) and an `https://` homepage. |
+| `name` | The repository's name: it names the key and source files users download, APT's `Origin` and `Label`, the section in `.repo` files and `pacman.conf`, and the `.flatpakrepo` file and the remote name users give Flatpak. Defaults to the package name; set it when several apps share the repository. |
+| `bucket` | Publish into an S3-compatible bucket; see [Publish to a bucket](#publish-to-a-bucket). |
+| `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to `name`) and an `https://` homepage. |
 
 ## 3. Publish
 
@@ -175,7 +175,52 @@ A release workflow passes the secrets to the publish step:
     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 ```
 
-Publishing DNF repositories still needs `createrepo_c` on the runner.
+Publishing DNF repositories still needs `createrepo_c` on the runner, and
+Flatpak repositories `flatpak` and `ostree`.
+
+### A Flatpak repository in a bucket
+
+Several apps can share one Flatpak repository in a bucket, each publishing
+from its own release:
+
+```yaml
+flatpak:
+  # The app's id, runtime, command and permissions, as for any Flatpak.
+  repository:
+    url: https://packages.example.org/flatpak
+    name: example
+    title: Example
+    signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
+    bucket:
+      endpoint: https://ACCOUNT_ID.r2.cloudflarestorage.com
+      name: packages
+      prefix: flatpak
+```
+
+An OSTree repository holds every file of every app version, so a release
+does not copy it whole. Under the lock, it downloads only the repository's
+metadata: `config`, the refs, the summaries, the commits the refs point at
+with their root directories and signatures, and the static deltas'
+superblocks. It imports the bundles into that copy, signs their commits,
+writes the summary and a static delta for each new commit, and uploads what
+changed: objects and deltas first, with
+`Cache-Control: public, max-age=31536000, immutable`, then the refs, and
+last `summary`, `summary.sig`, `summary.idx` and `summary.idx.sig`, with
+`public, max-age=60`, as are `config`, `EXAMPLE.flatpakrepo` and each
+`ID.flatpakref`. Every other app's refs and objects stay as they were.
+
+OSTree names objects after their contents, so a file already in the bucket
+is never uploaded again, and nothing is ever deleted from `objects/`: the
+copy holds only some of the objects, so it cannot tell which ones no ref
+reaches, and removing one that a ref still needs would break that app's
+installs. The objects of replaced versions therefore stay in the bucket.
+Static deltas to a replaced commit are deleted one release after the ref
+moved on, once no summary that a client may still hold lists them.
+
+Publish every release into a bucket repository this way: a repository
+written by hand, or with a directory, may lack the summary entries and
+deltas a release expects, and the release then stops with an error naming
+the missing object.
 
 ## APT
 
@@ -246,16 +291,26 @@ builds of Arch packages already use.
 repository in the directory, signing its commits, then updates the
 repository's summary and static deltas with `flatpak build-update-repo`.
 Each bundle's commit stands alone, without the previous version as its
-parent, so the repository serves each app's newest commit and prunes the
-rest; users cannot roll back to an older version through it. Beside it go
-`hello.flatpakrepo`, for adding the repository, and `ID.flatpakref`, for
-installing the app, both carrying the public key. Users install with:
+parent, so the repository serves each app's newest commit and, in a
+directory, prunes the rest; users cannot roll back to an older version
+through it. Beside it go `hello.flatpakrepo` (named after `name`), for
+adding the repository, and `ID.flatpakref`, for installing the app, both
+carrying the public key. Users add the repository once and install any app
+in it:
+
+```sh
+flatpak remote-add --user --if-not-exists hello https://example.org/flatpak/hello.flatpakrepo
+flatpak install --user hello org.example.Hello
+```
+
+or install one app straight from its `.flatpakref`:
 
 ```sh
 flatpak install --user https://example.org/flatpak/org.example.Hello.flatpakref
 ```
 
-and get updates from `flatpak update`. If `flatpak.runtime_repo` is set, a
+and get updates from `flatpak update`. The repository verifies with the
+signing key: Flatpak checks every commit's and summary's signature. If `flatpak.runtime_repo` is set, a
 missing runtime comes from there. Publishing needs `flatpak` and `ostree`.
 
 This is your own repository, not Flathub. native-packages does not write or

@@ -87,7 +87,10 @@ jobs:
               # Hosted repositories in a bucket, which a runner can publish
               # to; one written only into a directory would be lost with it.
               hosted = %w[apt dnf pacman].select { |name| config[name].is_a?(Hash) && config[name]['bucket'].is_a?(Hash) }
-              output.puts "hosted=#{hosted.join(',')}"
+              flatpak = config['flatpak'].is_a?(Hash) && config['flatpak']['repository']
+              # A Flatpak repository in a bucket keeps no working directory.
+              shared = flatpak.is_a?(Hash) && flatpak['bucket'].is_a?(Hash) ? ['flatpak'] : []
+              output.puts "hosted=#{(hosted + shared).join(',')}"
               directories = hosted.filter_map { |name| config[name]['directory'] }.map do |directory|
                 abort 'invalid hosted repository directory' unless directory.is_a?(String) && !directory.match?(/[\r\n]/)
                 Pathname.new(File.expand_path(directory, File.dirname(File.expand_path(path)))).relative_path_from(Pathname.pwd).to_s
@@ -187,11 +190,15 @@ jobs:
             [[ -z "$target" ]] || target_args+=(--target "$target")
           done
           native-packages --config "$CONFIG" publish --from dist/native-packages --to github "${target_args[@]}"
-      # Hosted APT, DNF and pacman repositories in a bucket, right after the
-      # release assets; a failure fails the job.
+      # Hosted APT, DNF, pacman and Flatpak repositories in a bucket, right
+      # after the release assets; a failure fails the job.
       - name: Install hosted repository tools
-        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && contains(needs.configuration.outputs.hosted, 'dnf')
-        run: sudo apt-get install -y createrepo-c
+        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && (contains(needs.configuration.outputs.hosted, 'dnf') || contains(needs.configuration.outputs.hosted, 'flatpak'))
+        run: |
+          tools=()
+          [[ ",$HOSTED," != *,dnf,* ]] || tools+=(createrepo-c)
+          [[ ",$HOSTED," != *,flatpak,* ]] || tools+=(flatpak ostree)
+          sudo apt-get install -y "${tools[@]}"
       - name: Restore hosted repository working copies
         if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && needs.configuration.outputs.hosted-directories != ''
         uses: actions/cache@v6
@@ -211,7 +218,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
           if [[ -z "$HOSTED" ]]; then
-            echo "::error::PUBLISH_HOSTED is true, but $CONFIG has no apt, dnf or pacman section with a bucket"
+            echo "::error::PUBLISH_HOSTED is true, but $CONFIG has no apt, dnf, pacman or flatpak.repository section with a bucket"
             exit 1
           fi
           missing=()

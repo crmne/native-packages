@@ -99,8 +99,8 @@ native-packages publish --from dist/linux --to github --target linux-amd64
 `--from` selects the build directory; `--to` lists destinations separated by
 commas. `github` uploads release assets, `snapcraft` uploads snaps to the
 Snap Store, and `apt`, `dnf`, `pacman` and `flatpak` write the signed repositories configured under
-`apt`, `dnf`, `pacman` and `flatpak.repository`. An APT, DNF or pacman
-repository with a `bucket` is published into it under the bucket's lock;
+`apt`, `dnf`, `pacman` and `flatpak.repository`. A repository with a
+`bucket` is published into it under the bucket's lock;
 see [Publish to a bucket](../_guides/hosted-repositories.md#publish-to-a-bucket). Other names select entries or groups in `repositories`.
 
 The build must be complete and its recorded files unmodified. Repeated

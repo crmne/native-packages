@@ -57,14 +57,14 @@ class WorkflowTargetsTest < Minitest::Test
     bucket = { "endpoint" => "https://example.r2.cloudflarestorage.com", "name" => "packages", "prefix" => "apt" }
     config.write(YAML.dump("tool" => { "version" => NativePackages::VERSION, "nfpm" => "2.47.0" }, "targets" => { "linux-amd64" => {} },
       "apt" => { "directory" => "../cache/apt", "bucket" => bucket }, "dnf" => { "directory" => "site/rpm" },
-      "pacman" => { "bucket" => bucket.merge("prefix" => "arch") }))
+      "pacman" => { "bucket" => bucket.merge("prefix" => "arch") }, "flatpak" => { "repository" => { "bucket" => bucket.merge("prefix" => "flatpak") } }))
     script = @workflow.fetch("jobs").fetch("configuration").fetch("steps").find { |step| step["id"] == "read" }.fetch("run")
     output = @root / "outputs"
     _stdout, stderr, status = Open3.capture3({ "CONFIG" => "packaging/native-packages.yaml", "GITHUB_OUTPUT" => output.to_s, "TARGETS" => "" },
       "bash", "-e", "-c", script, chdir: @root)
     assert status.success?, stderr
     # dnf writes only into a directory, which a runner would lose.
-    assert_includes output.read, "hosted=apt,pacman\nhosted-directories<<NATIVE_PACKAGES_DIRECTORIES\ncache/apt\nNATIVE_PACKAGES_DIRECTORIES\n"
+    assert_includes output.read, "hosted=apt,pacman,flatpak\nhosted-directories<<NATIVE_PACKAGES_DIRECTORIES\ncache/apt\nNATIVE_PACKAGES_DIRECTORIES\n"
   end
 
   def hosted_step(env)
@@ -99,7 +99,7 @@ class WorkflowTargetsTest < Minitest::Test
     assert_includes stdout, "::error::Set the secrets NATIVE_PACKAGES_GPG_KEY AWS_SECRET_ACCESS_KEY to publish hosted repositories"
     status, stdout, = hosted_step("HOSTED" => "")
     refute status.success?
-    assert_includes stdout, "has no apt, dnf or pacman section with a bucket"
+    assert_includes stdout, "has no apt, dnf, pacman or flatpak.repository section with a bucket"
   end
 
   # publish refuses every destination but github for a prerelease, so the
