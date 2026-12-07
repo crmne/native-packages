@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.16.0 (unreleased)
+## 0.16.0
 
 - `flatpak.startup_wm_class` sets the desktop entry's `StartupWMClass` in
   the Flatpak, for apps whose window reports a different class inside the
