@@ -157,7 +157,7 @@ RPM write `1.3.0-beta.1` as `1.3.0~beta.1`, and Arch packages as
 is `true`.
 
 When several apps share a repository, every app that publishes into it must
-use native-packages 0.16.0 or later before any of them publishes a beta:
+use native-packages 0.16.1 or later before any of them publishes a beta:
 older versions index a DNF repository's `beta/` folder into the stable
 channel.
 

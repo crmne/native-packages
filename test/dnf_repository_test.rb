@@ -128,11 +128,12 @@ class DnfRepositoryTest < Minitest::Test
   end
 
   # The packages a repository's metadata lists: from createrepo_c's
-  # primary.xml, or the stand-in's repomd.xml.
+  # primary.xml, or the stand-in's repomd.xml. primary.xml also names each
+  # package's source RPM, which no repository holds, so those are left out.
   def indexed(repository)
     primary = Pathname.glob(repository / "repodata/*primary.xml.gz").first
     index = primary ? Zlib.gunzip(primary.binread) : (repository / "repodata/repomd.xml").read
-    index.scan(/sample-app-[^"\s]*?\.rpm/).uniq.sort
+    index.scan(/sample-app-[^"\s<]*?\.rpm/).reject { |name| name.end_with?(".src.rpm") }.uniq.sort
   end
 
   # A prerelease reaches only the beta channel, and only when the app opts

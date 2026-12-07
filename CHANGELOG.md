@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.1
+
+- 0.16.0 again, published to RubyGems: a test of the DNF beta channel
+  counted the source RPMs that createrepo_c names in its metadata, failed,
+  and stopped the 0.16.0 gem from publishing. No code changed.
+
 ## 0.16.0
 
 - `flatpak.startup_wm_class` sets the desktop entry's `StartupWMClass` in
