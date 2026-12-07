@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0 (unreleased)
+## 0.15.0
 
 - A Flatpak repository can live in an S3-compatible bucket, as APT, DNF and
   pacman repositories can: set `flatpak.repository.bucket`. Several apps
