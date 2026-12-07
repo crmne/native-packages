@@ -72,6 +72,7 @@ flatpak:
 | `suite`, `component` | APT only. Default to `stable` and `main`. |
 | `name` | The repository's name: it names the key and source files users download, APT's `Origin` and `Label`, the section in `.repo` files and `pacman.conf`, and the `.flatpakrepo` file and the remote name users give Flatpak. Defaults to the package name; set it when several apps share the repository. |
 | `bucket` | Publish into an S3-compatible bucket; see [Publish to a bucket](#publish-to-a-bucket). |
+| `beta` | APT, DNF and pacman only. `true` adds a beta channel that prereleases publish to; see [Beta channel](#beta-channel). Defaults to `false`. |
 | `title`, `homepage` | Flatpak only. The repository's name in software centers (defaults to `name`) and an `https://` homepage. |
 
 ## 3. Publish
@@ -100,6 +101,65 @@ takes care of both. Use the same signing key for every app, and give each
 repository the same `name` in every app's configuration, such as the name of
 your site, rather than an app's: users then add one `example.sources`,
 `example.repo` or `[example]` section and get every app from it.
+
+### Beta channel
+
+Without it, prereleases never reach a hosted repository. Set `beta: true` on
+`apt`, `dnf` or `pacman`, with `release.prereleases: true`, to give the
+repository a beta channel:
+
+```yaml
+release:
+  prereleases: true
+apt:
+  directory: ../hello-site/apt
+  url: https://example.org/apt
+  signing_key: 0123456789ABCDEF0123456789ABCDEF01234567
+  beta: true
+```
+
+The beta channel is a repository of its own in the `beta/` folder of the
+stable one: `beta/` in `directory`, `PREFIX/beta` in the bucket, with a lock
+of its own, served at `URL/beta`, signed with the same key and named
+`NAME-beta`. A prerelease such as `1.3.0-beta.1` publishes to the beta channel
+alone. A stable release publishes to the stable channel and then to the beta
+one, so beta always offers the newest release, prerelease or stable, and
+stable the newest stable release. `keep` applies to each channel separately.
+
+Users who want prereleases add the beta repository instead of, or beside,
+the stable one:
+
+```sh
+# APT
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/hello-beta.gpg https://example.org/apt/beta/hello-beta.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/hello-beta.sources https://example.org/apt/beta/hello-beta.sources
+sudo apt update && sudo apt install hello
+
+# DNF
+sudo curl -fsSLo /etc/yum.repos.d/hello-beta.repo https://example.org/rpm/beta/hello-beta.repo
+sudo dnf install hello
+
+# pacman
+curl -fsSL https://example.org/arch/beta/hello-beta.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 0123456789ABCDEF0123456789ABCDEF01234567
+printf '\n[hello-beta]\nSigLevel = Required\nServer = https://example.org/arch/beta/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu hello
+```
+
+APT and DNF install the newest version from either repository. pacman takes
+a package from the first repository in `pacman.conf` that lists it, so with
+both, put `[hello-beta]` above `[hello]`.
+
+Package versions keep prereleases ordered before the stable release: DEB and
+RPM write `1.3.0-beta.1` as `1.3.0~beta.1`, and Arch packages as
+`1.3.0beta.1`. Prereleases may build Arch packages only when `pacman.beta`
+is `true`.
+
+When several apps share a repository, every app that publishes into it must
+use native-packages 0.16.0 or later before any of them publishes a beta:
+older versions index a DNF repository's `beta/` folder into the stable
+channel.
 
 ### Publish to a bucket
 

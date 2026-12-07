@@ -55,6 +55,7 @@ jobs:
       targets: ${{ steps.read.outputs.targets }}
       hosted: ${{ steps.read.outputs.hosted }}
       hosted-directories: ${{ steps.read.outputs.hosted-directories }}
+      hosted-beta: ${{ steps.read.outputs.hosted-beta }}
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
@@ -91,6 +92,8 @@ jobs:
               # A Flatpak repository in a bucket keeps no working directory.
               shared = flatpak.is_a?(Hash) && flatpak['bucket'].is_a?(Hash) ? ['flatpak'] : []
               output.puts "hosted=#{(hosted + shared).join(',')}"
+              # Those with a beta channel, which prereleases publish to.
+              output.puts "hosted-beta=#{hosted.select { |name| config[name]['beta'] == true }.join(',')}"
               directories = hosted.filter_map { |name| config[name]['directory'] }.map do |directory|
                 abort 'invalid hosted repository directory' unless directory.is_a?(String) && !directory.match?(/[\r\n]/)
                 Pathname.new(File.expand_path(directory, File.dirname(File.expand_path(path)))).relative_path_from(Pathname.pwd).to_s
@@ -127,6 +130,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       TARGETS: ${{ needs.configuration.outputs.targets }}
       HOSTED: ${{ needs.configuration.outputs.hosted }}
+      HOSTED_BETA: ${{ needs.configuration.outputs.hosted-beta }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -191,16 +195,20 @@ jobs:
           done
           native-packages --config "$CONFIG" publish --from dist/native-packages --to github "${target_args[@]}"
       # Hosted APT, DNF, pacman and Flatpak repositories in a bucket, right
-      # after the release assets; a failure fails the job.
+      # after the release assets; a failure fails the job. A prerelease
+      # publishes only to the APT, DNF and pacman repositories with a beta
+      # channel.
       - name: Install hosted repository tools
-        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && (contains(needs.configuration.outputs.hosted, 'dnf') || contains(needs.configuration.outputs.hosted, 'flatpak'))
+        if: inputs.publish && inputs.version != '' && vars.PUBLISH_HOSTED == 'true' && ((!contains(inputs.version, '-') && (contains(needs.configuration.outputs.hosted, 'dnf') || contains(needs.configuration.outputs.hosted, 'flatpak'))) || (contains(inputs.version, '-') && contains(needs.configuration.outputs.hosted-beta, 'dnf')))
         run: |
+          hosted=$HOSTED
+          [[ "$VERSION" != *-* ]] || hosted=$HOSTED_BETA
           tools=()
-          [[ ",$HOSTED," != *,dnf,* ]] || tools+=(createrepo-c)
-          [[ ",$HOSTED," != *,flatpak,* ]] || tools+=(flatpak ostree)
+          [[ ",$hosted," != *,dnf,* ]] || tools+=(createrepo-c)
+          [[ ",$hosted," != *,flatpak,* ]] || tools+=(flatpak ostree)
           sudo apt-get install -y "${tools[@]}"
       - name: Restore hosted repository working copies
-        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true' && needs.configuration.outputs.hosted-directories != ''
+        if: inputs.publish && inputs.version != '' && (!contains(inputs.version, '-') || needs.configuration.outputs.hosted-beta != '') && vars.PUBLISH_HOSTED == 'true' && needs.configuration.outputs.hosted-directories != ''
         uses: actions/cache@v6
         with:
           path: ${{ needs.configuration.outputs.hosted-directories }}
@@ -210,7 +218,7 @@ jobs:
           key: native-packages-hosted-${{ needs.configuration.outputs.config }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: native-packages-hosted-${{ needs.configuration.outputs.config }}-
       - name: Publish hosted repositories
-        if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_HOSTED == 'true'
+        if: inputs.publish && inputs.version != '' && (!contains(inputs.version, '-') || needs.configuration.outputs.hosted-beta != '') && vars.PUBLISH_HOSTED == 'true'
         env:
           NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
           NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
@@ -236,7 +244,10 @@ jobs:
           for target in "${target_ids[@]}"; do
             [[ -z "$target" ]] || target_args+=(--target "$target")
           done
-          native-packages --config "$CONFIG" publish --from dist/native-packages --to "$HOSTED" "${target_args[@]}"
+          # A prerelease goes to the beta channels alone.
+          hosted=$HOSTED
+          [[ "$VERSION" != *-* ]] || hosted=$HOSTED_BETA
+          native-packages --config "$CONFIG" publish --from dist/native-packages --to "$hosted" "${target_args[@]}"
       - name: Publish AUR recipes
         if: inputs.publish && inputs.version != '' && !contains(inputs.version, '-') && vars.PUBLISH_AUR == 'true'
         env:

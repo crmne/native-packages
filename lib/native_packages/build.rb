@@ -206,6 +206,11 @@ module NativePackages
                   end
                   package.merge!("name" => configuration.name, "version" => number, "arch" => target.fetch("arch"),
                     "platform" => target.fetch("platform"), "mtime" => info.fetch("DATE"))
+                  # nFPM drops a semver prerelease from an Arch package's
+                  # pkgver, which can't hold a hyphen: 1.2.3-beta.1 is written
+                  # 1.2.3beta.1, which pacman sorts before 1.2.3 (a dotted
+                  # 1.2.3.beta.1 would sort after it).
+                  package.merge!("version" => number.sub("-", ""), "version_schema" => "none") if format == "archlinux" && number.include?("-")
                   inspection = Inspection.new(root, configuration.data.fetch("libraries")).check(package, target, format)
                   config_path = Pathname.new(directory) / "nfpm.yaml"
                   write(config_path, YAML.dump(package))
@@ -419,10 +424,17 @@ module NativePackages
       manifest = verify(output, ids: ids)
       raise Error, "supply at least one --to destination" if destinations.empty?
       destinations.each { |name| project.repositories.select(name) unless Configuration::DESTINATIONS.include?(name) }
-      if manifest.fetch("version").include?("-")
-        raise Error, "prereleases can only attach to an existing GitHub prerelease" unless destinations == ["github"]
-        marked = capture("gh", "release", "view", "v#{manifest.fetch('version')}", "--repo", project.repository, "--json", "isPrerelease", "--jq", ".isPrerelease")
-        raise Error, "destination release must already be marked prerelease" unless marked == "true"
+      prerelease = manifest.fetch("version").include?("-")
+      if prerelease
+        # Besides the GitHub prerelease, hosted repositories with a beta channel.
+        (destinations - ["github"]).each do |name|
+          raise Error, "set #{name}.beta: true to publish prereleases, into a beta channel" if %w[apt dnf pacman].include?(name) && !configuration.beta?(name)
+          raise Error, "prereleases can only attach to an existing GitHub prerelease, or publish to apt, dnf or pacman with beta: true" unless %w[apt dnf pacman].include?(name)
+        end
+        if destinations.include?("github")
+          marked = capture("gh", "release", "view", "v#{manifest.fetch('version')}", "--repo", project.repository, "--json", "isPrerelease", "--jq", ".isPrerelease")
+          raise Error, "destination release must already be marked prerelease" unless marked == "true"
+        end
       end
       # Read once: the signing key leaves the environment when it is read.
       signing = OpenPGP.environment unless (destinations & HOSTED).empty?
@@ -445,11 +457,14 @@ module NativePackages
             run "gh", "release", "upload", "v#{manifest.fetch('version')}", *paths, checksums, "--repo", project.repository, "--clobber"
           end
         elsif destination == "apt"
-          AptRepository.for(configuration).release(packages(manifest, output, "deb"), signing: signing, credentials: credentials || {})
+          AptRepository.for(configuration).release(packages(manifest, output, "deb"), prerelease: prerelease, signing: signing,
+            credentials: credentials || {})
         elsif destination == "dnf"
-          DnfRepository.for(configuration).release(packages(manifest, output, "rpm"), signing: signing, credentials: credentials || {})
+          DnfRepository.for(configuration).release(packages(manifest, output, "rpm"), prerelease: prerelease, signing: signing,
+            credentials: credentials || {})
         elsif destination == "pacman"
-          PacmanRepository.for(configuration).release(packages(manifest, output, "archlinux"), signing: signing, credentials: credentials || {})
+          PacmanRepository.for(configuration).release(packages(manifest, output, "archlinux"), prerelease: prerelease, signing: signing,
+            credentials: credentials || {})
         elsif destination == "flatpak"
           FlatpakRepository.for(configuration).release(packages(manifest, output, "flatpak"), signing: signing, credentials: credentials || {})
         elsif destination == "snapcraft"

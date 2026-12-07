@@ -160,6 +160,45 @@ class PacmanRepositoryTest < Minitest::Test
     end
   end
 
+  def newest(database) = database(database).keys.grep(%r{/desc\z}).sort
+
+  def x86(repository) = repository.children.map { |path| path.basename.to_s }.grep(/\.pkg\.tar\.zst\z/).sort
+
+  # A prerelease reaches only the beta channel, and only when the app opts
+  # in; a stable release goes to stable and beta, so beta offers the newest.
+  def test_prereleases_publish_only_to_the_beta_channel
+    @data["release"] = { "prereleases" => true }
+    error = assert_raises(NativePackages::Error) { build("1.3.0-beta.1", name: "unopted") }
+    assert_includes error.message, "archlinux with pacman.beta: true"
+
+    @data["pacman"]["beta"] = true
+    stdout = nil
+    %w[1.2.3 1.3.0-beta.1 1.3.0-beta.2].each do |version|
+      build, output = build(version)
+      stdout = publish(build, output)
+    end
+    stable = @root / "site/arch"
+    beta = stable / "beta"
+    assert_equal %w[sample-app-1.2.3-1-x86_64.pkg.tar.zst], x86(stable / "x86_64")
+    assert_equal ["sample-app-1.2.3-1/desc"], newest(stable / "x86_64/example.db")
+    # keep: 2. pkgver holds the prerelease without a dot, as 1.3.0beta.2.
+    assert_equal %w[sample-app-1.3.0beta.1-1-x86_64.pkg.tar.zst sample-app-1.3.0beta.2-1-x86_64.pkg.tar.zst], x86(beta / "x86_64")
+    assert_equal ["sample-app-1.3.0beta.2-1/desc"], newest(beta / "x86_64/example-beta.db")
+    assert_includes database(beta / "x86_64/example-beta.db").fetch("sample-app-1.3.0beta.2-1/desc"), "%VERSION%\n1.3.0beta.2-1\n"
+    assert_equal %w[aarch64 beta example.asc x86_64], stable.children.map { |path| path.basename.to_s }.sort
+    assert_equal %w[aarch64 example-beta.asc x86_64], beta.children.map { |path| path.basename.to_s }.sort
+    assert_includes stdout, "curl -fsSL https://example.org/arch/beta/example-beta.asc | sudo pacman-key --add -"
+    assert_includes stdout, "[example-beta]\\nSigLevel = Required\\nServer = https://example.org/arch/beta/$arch\\n"
+
+    build, output = build("1.3.0")
+    publish(build, output)
+    assert_equal %w[sample-app-1.2.3-1-x86_64.pkg.tar.zst sample-app-1.3.0-1-x86_64.pkg.tar.zst], x86(stable / "x86_64")
+    assert_equal ["sample-app-1.3.0-1/desc"], newest(stable / "x86_64/example.db")
+    assert_equal %w[sample-app-1.3.0-1-x86_64.pkg.tar.zst sample-app-1.3.0beta.2-1-x86_64.pkg.tar.zst], x86(beta / "x86_64")
+    assert_equal ["sample-app-1.3.0-1/desc"], newest(beta / "x86_64/example-beta.db")
+    assert_equal ["sample-app-1.3.0-1/desc"], newest(beta / "aarch64/example-beta.db")
+  end
+
   def test_refuses_to_replace_a_published_package_with_different_bytes
     build, output = build("1.2.3")
     publish(build, output)
@@ -183,6 +222,7 @@ class PacmanRepositoryTest < Minitest::Test
       [-> { @data["pacman"]["name"] = "My Repo" }, "pacman.name"],
       [-> { @data["pacman"]["name"] = "repo.db" }, "pacman.name"],
       [-> { @data["pacman"]["suite"] = "stable" }, "unknown fields suite"],
+      [-> { @data["pacman"]["beta"] = "true" }, "pacman.beta: expected true or false"],
       [-> { @data["repositories"] = { "pacman" => { "publish" => "manual", "url" => "https://example.org" } } }, "repositories.pacman"]
     ].each do |change, message|
       saved = Marshal.load(Marshal.dump(@data))
@@ -202,5 +242,18 @@ class PacmanRepositoryTest < Minitest::Test
     assert_equal 0, NativePackages::PacmanRepository.compare("1.01-1", "1.1-1")
     # Without a release on one side, only the versions are compared.
     assert_equal 0, NativePackages::PacmanRepository.compare("1.0", "1.0-3")
+  end
+
+  # Prereleases are written 1.0.0beta.14: a letter after the version sorts
+  # before its end. The dotted 1.0.0.beta.1 would sort after 1.0.0.
+  def test_prerelease_version_order
+    [%w[1.0.0beta.1 1.0.0], %w[1.0.0beta.14-1 1.0.0-1], %w[1.0.0alpha.3 1.0.0beta.1], %w[1.0.0beta.2 1.0.0beta.14],
+      %w[1.0.0beta.14 1.0.0rc.1], %w[1.0.0rc.1-1 1.0.0-1], %w[1.0.0-1 1.0.1alpha.1-1]].each do |older, newer|
+      assert_equal(-1, NativePackages::PacmanRepository.compare(older, newer), "#{older} < #{newer}")
+      assert_equal 1, NativePackages::PacmanRepository.compare(newer, older), "#{newer} > #{older}"
+    end
+    assert_equal 1, NativePackages::PacmanRepository.compare("1.0.0.beta.1", "1.0.0")
+    assert NativePackages::PacmanRepository.prerelease?("1:1.0.0beta.14-1")
+    refute NativePackages::PacmanRepository.prerelease?("1:1.0.0-1")
   end
 end

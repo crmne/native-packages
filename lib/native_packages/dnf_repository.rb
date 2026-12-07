@@ -1,21 +1,24 @@
 # frozen_string_literal: true
 
+require "tempfile"
 require_relative "hosted_repository"
 
 module NativePackages
   # A signed DNF (and Zypper) repository: packages/ holds the .rpm files and
   # repodata/ the metadata createrepo_c writes, with repomd.xml signed
   # beside it as repomd.xml.asc. Beside them go the public key (NAME.asc) and
-  # a NAME.repo file for users to install.
+  # a NAME.repo file for users to install. With `beta: true`, a second
+  # repository in beta/ holds the beta channel, named NAME-beta.
   class DnfRepository < HostedRepository
     SECTION = "dnf"
+    CHANNELS = true
     TAGS = { 1000 => "name", 1001 => "version", 1002 => "release", 1003 => "epoch", 1022 => "arch", 1044 => "sourcerpm" }.freeze
     # Signature header tags for DSA, RSA, PGP, GPG and OpenPGP signatures.
     SIGNATURES = [267, 268, 1002, 1005, 278].freeze
 
     def self.validate(data)
       settings = data["dnf"]
-      check(settings, "dnf", KEYS + %w[name bucket]) unless settings.nil?
+      check(settings, "dnf", KEYS + %w[name bucket beta]) unless settings.nil?
     end
 
     # The name, version, release, epoch and architecture of the RPM at
@@ -95,6 +98,8 @@ module NativePackages
       raise Error, "install createrepo_c to publish --to dnf" unless available?("createrepo_c")
       names = rpms.map do |path|
         header = self.class.header(path)
+        # nFPM writes a prerelease as 1.2.3~beta.1, which sorts before 1.2.3.
+        check_channel(path, header.fetch("version"), header.fetch("version").include?("~"))
         place(path, directory / "packages" / path.basename)
         header.fetch("name")
       end
@@ -105,7 +110,12 @@ module NativePackages
       entries = prune(entries) { |left, right| self.class.compare_packages(left, right) }
       signer(secret: secret, passphrase: passphrase).session do |signing|
         # gzip, which every dnf and zypper reads; newer createrepo_c defaults to zstd.
-        run "createrepo_c", "--quiet", "--no-database", "--general-compress-type=gz", directory
+        # Only packages/: the beta channel's repository may sit in beta/.
+        Tempfile.create("native-packages-pkglist-") do |list|
+          list.write(entries.keys.map { |path| "#{path.relative_path_from(directory)}\n" }.join)
+          list.close
+          run "createrepo_c", "--quiet", "--no-database", "--general-compress-type=gz", "--pkglist", list.path, directory
+        end
         signing.detach_sign(directory / "repodata/repomd.xml", directory / "repodata/repomd.xml.asc")
         write(directory / "#{repository}.asc", signing.public_key(armor: true))
       end

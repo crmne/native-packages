@@ -24,11 +24,15 @@ module NativePackages
     # Bucket objects that are not part of the repository's files.
     LOCK = ".lock"
     MANIFEST = ".published"
+    # The beta channel's folder inside the repository's: a repository of its
+    # own, with its own lock, for repositories that offer one.
+    BETA = "beta"
+    CHANNELS = false
     TYPES = { ".deb" => "application/vnd.debian.binary-package", ".rpm" => "application/x-rpm", ".zst" => "application/zstd",
       ".xz" => "application/x-xz", ".gz" => "application/gzip", ".xml" => "application/xml", ".sig" => "application/pgp-signature",
       ".asc" => "application/pgp-keys", ".gpg" => "application/pgp-keys", ".sources" => "text/plain; charset=utf-8",
       ".repo" => "text/plain; charset=utf-8", ".db" => "application/gzip", ".files" => "application/gzip" }.freeze
-    attr_reader :root, :name, :settings, :directory
+    attr_reader :root, :name, :settings, :directory, :channel
 
     # Checks the settings shared by every hosted repository, under `label`.
     def self.check(settings, label, keys)
@@ -46,6 +50,9 @@ module NativePackages
       end
       keep = settings.fetch("keep", KEEP)
       raise Error, "#{label}.keep: expected how many versions of each package to keep (1 or more)" unless keep.is_a?(Integer) && keep.positive?
+      if settings.key?("beta") && ![true, false].include?(settings["beta"])
+        raise Error, "#{label}.beta: expected true or false"
+      end
       if settings.key?("name") && !NAME.match?(settings["name"].to_s)
         raise Error, "#{label}.name: use lowercase letters, digits, underscores or hyphens"
       end
@@ -60,18 +67,42 @@ module NativePackages
 
     # `settings` is the repository's section, with its directory relative to
     # `root`. `package`, the app's package name, is the default repository
-    # name; a repository shared by several apps names itself.
-    def initialize(settings, root:, package: nil)
+    # name; a repository shared by several apps names itself. `channel` is
+    # "stable", or BETA for the beta channel's own repository.
+    def initialize(settings, root:, package: nil, channel: "stable")
       @root = Pathname.new(root)
       @name = package
       @settings = settings
+      @channel = channel
       @directory = settings["directory"] && Pathname.new(settings.fetch("directory")).expand_path(root)
     end
 
     # Publishes `packages` into the directory, or into the bucket when one
     # is configured, with `signing` (OpenPGP.environment) and `credentials`
-    # (Bucket.environment).
-    def release(packages, signing: {}, credentials: {})
+    # (Bucket.environment). With `beta: true` set, a stable release goes to
+    # the stable and the beta channel, so beta always offers the newest
+    # release, and a prerelease to the beta channel alone; without it,
+    # prereleases are refused.
+    def release(packages, prerelease: false, signing: {}, credentials: {})
+      if prerelease && !beta?
+        raise Error, "#{self.class::SECTION}: set #{self.class::SECTION}.beta: true to publish prereleases, into a beta channel"
+      end
+      release_channel(packages, signing, credentials) unless prerelease
+      beta.release_channel(packages, signing, credentials) if beta?
+    end
+
+    # Whether the repository offers a beta channel.
+    def beta? = self.class::CHANNELS && channel == "stable" && settings["beta"] == true
+
+    # The beta channel: a repository of its own in the BETA folder of this
+    # one's directory, bucket folder and URL, signed with the same key and
+    # named NAME-beta, so it sits beside the stable one on a user's system.
+    def beta
+      @beta ||= self.class.new(beta_settings, root: root, package: name, channel: BETA)
+    end
+
+    # Publishes `packages` into this channel alone.
+    def release_channel(packages, signing, credentials)
       return publish(packages, **signing) unless settings["bucket"]
       bucket = Bucket.new(settings.fetch("bucket"), **credentials)
       return synchronize(bucket, packages, signing) if directory
@@ -96,6 +127,12 @@ module NativePackages
     # repository itself, shared by every app that publishes into it. Defaults
     # to the package name.
     def repository = settings.fetch("name") { name or raise Error, "#{self.class::SECTION}.name: name the repository" }
+
+    # Refuses a prerelease `version` of `file` outside the beta channel.
+    def check_channel(file, version, prerelease)
+      return if channel == BETA || !prerelease
+      raise Error, "#{File.basename(file)} is a prerelease (#{version}); prereleases go to the beta channel only"
+    end
 
     def signer(secret: nil, passphrase: nil)
       OpenPGP.new(OpenPGP.fingerprint(settings.fetch("signing_key"), "signing_key"), secret: secret, passphrase: passphrase)
@@ -133,11 +170,26 @@ module NativePackages
 
     private
 
+    def beta_settings
+      settings.except("beta").merge("url" => "#{url}/#{BETA}", "name" => "#{repository}-#{BETA}").tap do |result|
+        result["directory"] = File.join(settings["directory"], BETA) if settings["directory"]
+        result["bucket"] = settings["bucket"].merge("prefix" => "#{settings['bucket'].fetch('prefix')}/#{BETA}") if settings["bucket"]
+      end
+    end
+
+    # Whether `relative` belongs to the beta channel nested in this
+    # repository's folder, which its own publication, under its own lock,
+    # looks after.
+    def nested?(relative) = self.class::CHANNELS && channel == "stable" && relative.start_with?("#{BETA}/")
+
+    # The repository's own files in the directory.
+    def own_files = files(directory).reject { |path| nested?(path.relative_path_from(directory).to_s) }
+
     def synchronize(bucket, packages, signing)
       bucket.locked do
         remote = bucket.list.filter_map do |key, (size, etag)|
           relative = key.delete_prefix("#{bucket.prefix}/")
-          [relative, [size, etag]] unless [LOCK, MANIFEST].include?(relative) || relative.end_with?("/")
+          [relative, [size, etag]] unless [LOCK, MANIFEST].include?(relative) || relative.end_with?("/") || nested?(relative)
         end.to_h
         mirror(bucket, remote)
         history = bucket.get(bucket.key(MANIFEST))&.first.to_s.lines.to_h { |line| line.chomp.split("  ", 2).reverse }
@@ -150,7 +202,7 @@ module NativePackages
     # those it lacks or holds in another version.
     def mirror(bucket, remote)
       directory.mkpath
-      files(directory).each { |path| path.delete unless remote.key?(path.relative_path_from(directory).to_s) }
+      own_files.each { |path| path.delete unless remote.key?(path.relative_path_from(directory).to_s) }
       count = 0
       remote.each do |relative, (size, etag)|
         path = directory / relative_path(relative)
@@ -164,7 +216,7 @@ module NativePackages
     # Uploads what publishing added or changed, package files first and the
     # files that point at them last, then deletes what it removed.
     def upload(bucket, remote, history)
-      local = files(directory).to_h { |path| [path.relative_path_from(directory).to_s, path] }
+      local = own_files.to_h { |path| [path.relative_path_from(directory).to_s, path] }
       fixed = immutable.to_set { |path| path.relative_path_from(directory).to_s }
       changed = local.reject do |relative, path|
         size, etag = remote[relative]

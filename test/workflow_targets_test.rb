@@ -56,7 +56,7 @@ class WorkflowTargetsTest < Minitest::Test
     config = @root / "packaging/native-packages.yaml"
     bucket = { "endpoint" => "https://example.r2.cloudflarestorage.com", "name" => "packages", "prefix" => "apt" }
     config.write(YAML.dump("tool" => { "version" => NativePackages::VERSION, "nfpm" => "2.47.0" }, "targets" => { "linux-amd64" => {} },
-      "apt" => { "directory" => "../cache/apt", "bucket" => bucket }, "dnf" => { "directory" => "site/rpm" },
+      "apt" => { "directory" => "../cache/apt", "bucket" => bucket, "beta" => true }, "dnf" => { "directory" => "site/rpm", "beta" => true },
       "pacman" => { "bucket" => bucket.merge("prefix" => "arch") }, "flatpak" => { "repository" => { "bucket" => bucket.merge("prefix" => "flatpak") } }))
     script = @workflow.fetch("jobs").fetch("configuration").fetch("steps").find { |step| step["id"] == "read" }.fetch("run")
     output = @root / "outputs"
@@ -64,7 +64,8 @@ class WorkflowTargetsTest < Minitest::Test
       "bash", "-e", "-c", script, chdir: @root)
     assert status.success?, stderr
     # dnf writes only into a directory, which a runner would lose.
-    assert_includes output.read, "hosted=apt,pacman,flatpak\nhosted-directories<<NATIVE_PACKAGES_DIRECTORIES\ncache/apt\nNATIVE_PACKAGES_DIRECTORIES\n"
+    text = output.read
+    assert_includes text, "hosted=apt,pacman,flatpak\nhosted-beta=apt\nhosted-directories<<NATIVE_PACKAGES_DIRECTORIES\ncache/apt\nNATIVE_PACKAGES_DIRECTORIES\n"
   end
 
   def hosted_step(env)
@@ -88,7 +89,7 @@ class WorkflowTargetsTest < Minitest::Test
     assert_equal steps.index("Attach packages to GitHub release") + 1, steps.index("Install hosted repository tools")
     step = @workflow.fetch("jobs").fetch("packages").fetch("steps").find { |entry| entry["name"] == "Publish hosted repositories" }
     assert_includes step.fetch("if"), "vars.PUBLISH_HOSTED == 'true'"
-    assert_includes step.fetch("if"), "!contains(inputs.version, '-')"
+    assert_includes step.fetch("if"), "(!contains(inputs.version, '-') || needs.configuration.outputs.hosted-beta != '')"
     status, _stdout, call = hosted_step({})
     assert status.success?
     assert_equal ["--config", "config.yaml", "publish", "--from", "dist/native-packages", "--to", "apt,pacman", "--target", "linux-amd64"], call.fetch("argv")
@@ -102,15 +103,23 @@ class WorkflowTargetsTest < Minitest::Test
     assert_includes stdout, "has no apt, dnf, pacman or flatpak.repository section with a bucket"
   end
 
-  # publish refuses every destination but github for a prerelease, so the
-  # workflow attaches prerelease assets and publishes nothing else.
-  def test_only_the_release_assets_publish_for_a_prerelease
+  # publish refuses every destination but github and the hosted
+  # repositories with a beta channel for a prerelease, so the workflow
+  # attaches prerelease assets, publishes to those beta channels and
+  # nothing else.
+  def test_only_the_release_assets_and_beta_channels_publish_for_a_prerelease
     steps = @workflow.fetch("jobs").fetch("packages").fetch("steps").select { |step| step["run"].to_s.include?("publish --from") }
     downstream = steps.reject { |step| step.fetch("run").include?("--to github") }
     assert_equal ["Publish hosted repositories", "Publish AUR recipes", "Publish Homebrew recipe"], downstream.map { |step| step["name"] }
     downstream.each { |step| assert_includes step.fetch("if"), "!contains(inputs.version, '-')", step["name"] }
     attach = steps.find { |step| step["name"] == "Attach packages to GitHub release" }
     refute_includes attach.fetch("if"), "contains(inputs.version"
+    status, _stdout, call = hosted_step("VERSION" => "1.3.0-beta.1", "HOSTED" => "apt,dnf,pacman,flatpak", "HOSTED_BETA" => "apt,pacman")
+    assert status.success?
+    assert_equal %w[--to apt,pacman], call.fetch("argv")[5, 2]
+    status, _stdout, call = hosted_step("VERSION" => "1.3.0", "HOSTED" => "apt,dnf,pacman,flatpak", "HOSTED_BETA" => "apt,pacman")
+    assert status.success?
+    assert_equal %w[--to apt,dnf,pacman,flatpak], call.fetch("argv")[5, 2]
   end
 
   def homebrew_step(env)

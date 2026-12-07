@@ -56,9 +56,10 @@ class DnfRepositoryTest < Minitest::Test
     bin.mkpath
     (bin / "createrepo_c").write(<<~SH)
       #!/bin/sh
-      for last; do :; done
+      list=; previous=
+      for last; do [ "$previous" = --pkglist ] && list=$last; previous=$last; done
       mkdir -p "$last/repodata"
-      ls "$last/packages" > "$last/repodata/repomd.xml"
+      if [ -n "$list" ]; then cat "$list"; else ls "$last/packages"; fi > "$last/repodata/repomd.xml"
     SH
     (bin / "createrepo_c").chmod(0o755)
     ENV["PATH"] = "#{bin}#{File::PATH_SEPARATOR}#{@old_path}"
@@ -126,6 +127,53 @@ class DnfRepositoryTest < Minitest::Test
     assert_includes stdout, "sudo dnf install other-app"
   end
 
+  # The packages a repository's metadata lists: from createrepo_c's
+  # primary.xml, or the stand-in's repomd.xml.
+  def indexed(repository)
+    primary = Pathname.glob(repository / "repodata/*primary.xml.gz").first
+    index = primary ? Zlib.gunzip(primary.binread) : (repository / "repodata/repomd.xml").read
+    index.scan(/sample-app-[^"\s]*?\.rpm/).uniq.sort
+  end
+
+  # A prerelease reaches only the beta channel, and only when the app opts
+  # in; a stable release goes to stable and beta, so beta offers the newest.
+  def test_prereleases_publish_only_to_the_beta_channel
+    createrepo
+    @data["release"] = { "prereleases" => true }
+    build, output = build("1.3.0-beta.1", name: "unopted")
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    error = assert_raises(NativePackages::Error) { capture_io { build.publish(output, ["dnf"]) } }
+    assert_includes error.message, "dnf.beta: true"
+    refute_path_exists @root / "site/rpm"
+
+    @data["dnf"]["beta"] = true
+    stdout = nil
+    %w[1.2.3 1.3.0-beta.1 1.3.0-beta.2 1.3.0].each do |version|
+      build, output = build(version)
+      ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+      stdout = capture_io { build.publish(output, ["dnf"]) }.first
+    end
+    stable = @root / "site/rpm"
+    beta = stable / "beta"
+    assert_equal %w[sample-app-1.2.3-1.x86_64.rpm sample-app-1.3.0-1.x86_64.rpm], (stable / "packages").children.map { |path| path.basename.to_s }.sort
+    # keep: 2. Stable's metadata leaves out the beta channel's packages in beta/.
+    assert_equal %w[sample-app-1.2.3-1.x86_64.rpm sample-app-1.3.0-1.x86_64.rpm], indexed(stable)
+    assert_equal %w[sample-app-1.3.0-1.x86_64.rpm sample-app-1.3.0~beta.2-1.x86_64.rpm], (beta / "packages").children.map { |path| path.basename.to_s }.sort
+    assert_equal %w[sample-app-1.3.0-1.x86_64.rpm sample-app-1.3.0~beta.2-1.x86_64.rpm], indexed(beta)
+    assert_equal %w[beta packages repodata sample-app.asc sample-app.repo], stable.children.map { |path| path.basename.to_s }.sort
+    assert_equal <<~REPO, (beta / "sample-app-beta.repo").read
+      [sample-app-beta]
+      name=sample-app-beta
+      baseurl=https://example.org/rpm/beta
+      enabled=1
+      repo_gpgcheck=1
+      gpgcheck=0
+      gpgkey=https://example.org/rpm/beta/sample-app-beta.asc
+    REPO
+    assert_includes (beta / "repodata/repomd.xml.asc").read, "-----BEGIN PGP SIGNATURE-----"
+    assert_includes stdout, "sudo curl -fsSLo /etc/yum.repos.d/sample-app-beta.repo https://example.org/rpm/beta/sample-app-beta.repo"
+  end
+
   def test_reads_the_rpm_header
     _, output = build("1.2.3")
     header = NativePackages::DnfRepository.header(output / "packages/linux-amd64/rpm/sample-app-1.2.3-1.x86_64.rpm")
@@ -145,6 +193,9 @@ class DnfRepositoryTest < Minitest::Test
     @data["dnf"]["name"] = "example"
     @data["dnf"]["keep"] = "3"
     assert_includes assert_raises(NativePackages::Error) { configure.configuration.validate }.message, "dnf.keep"
+    @data["dnf"]["keep"] = 3
+    @data["dnf"]["beta"] = 1
+    assert_includes assert_raises(NativePackages::Error) { configure.configuration.validate }.message, "dnf.beta: expected true or false"
   end
 
   def test_rpm_version_order
@@ -153,5 +204,14 @@ class DnfRepositoryTest < Minitest::Test
       assert_equal 1, NativePackages::DnfRepository.compare(newer, older), "#{newer} > #{older}"
     end
     assert_equal 0, NativePackages::DnfRepository.compare("1.01", "1.1")
+  end
+
+  # nFPM writes semver prereleases with a tilde, which sorts before the end.
+  def test_prerelease_version_order
+    [%w[1.0.0~beta.14 1.0.0], %w[1.0.0~alpha.3 1.0.0~beta.1], %w[1.0.0~beta.2 1.0.0~beta.14], %w[1.0.0~beta.14 1.0.0~rc.1],
+      %w[1.0.0~rc.1 1.0.0], %w[1.0.0 1.0.1~alpha.1]].each do |older, newer|
+      assert_equal(-1, NativePackages::DnfRepository.compare(older, newer), "#{older} < #{newer}")
+      assert_equal 1, NativePackages::DnfRepository.compare(newer, older), "#{newer} > #{older}"
+    end
   end
 end

@@ -6,6 +6,28 @@
   the Flatpak, for apps whose window reports a different class inside the
   sandbox, such as the app ID, so docks match the window to the app.
 
+- APT, DNF and pacman repositories can offer a beta channel: set `beta: true`
+  on `apt`, `dnf` or `pacman`. A prerelease publishes to the beta channel
+  alone, and a stable release to stable and then beta, so beta always offers
+  the newest release and stable the newest stable one. The beta channel is a
+  repository of its own in the `beta/` folder of the stable one, with its own
+  lock in a bucket, signed with the same key and named `NAME-beta`, and
+  `publish` prints its setup lines. Without `beta: true`, prereleases still
+  never reach a hosted repository, and the stable channel refuses a
+  prerelease package whoever publishes it.
+
+- Prereleases may build Arch packages when `pacman.beta` is `true`. Their
+  pkgver keeps the prerelease, as `1.2.3beta.1`, which pacman sorts before
+  `1.2.3`; nFPM dropped it, writing `1.2.3`.
+
+- The reusable `package.yml` workflow publishes a prerelease to the hosted
+  repositories with `beta: true`, into their beta channels.
+
+- A DNF repository's metadata lists only the packages in `packages/`.
+  Earlier versions index every RPM under the directory, so in a repository
+  several apps share, every app must use 0.16.0 or later before one
+  publishes a beta.
+
 ## 0.15.0
 
 - A Flatpak repository can live in an S3-compatible bucket, as APT, DNF and

@@ -12,10 +12,13 @@ module NativePackages
   # this class as repo-add writes them, without pacman's own tools. Static
   # hosts serve no symlinks, so REPO.db and REPO.db.tar.gz are two copies of
   # the same file, as are REPO.files and REPO.files.tar.gz. Beside the
-  # architectures goes the public key (REPO.asc) for users to trust.
+  # architectures goes the public key (REPO.asc) for users to trust. With
+  # `beta: true`, a second repository in beta/ holds the beta channel, named
+  # REPO-beta.
   class PacmanRepository < HostedRepository
     SECTION = "pacman"
-    KEYS = (HostedRepository::KEYS + %w[name bucket]).freeze
+    KEYS = (HostedRepository::KEYS + %w[name bucket beta]).freeze
+    CHANNELS = true
     # The architecture directories an `any` package goes into when the
     # repository has none yet.
     ARCHITECTURES = %w[x86_64 aarch64].freeze
@@ -67,6 +70,15 @@ module NativePackages
       compare_part(left[2], right[2])
     end
 
+    # Whether `pkgver` is a prerelease: native-packages writes 1.2.3-beta.1
+    # as 1.2.3beta.1, which pacman sorts before 1.2.3, and stable versions
+    # hold digits and dots alone.
+    def self.prerelease?(pkgver)
+      upstream = pkgver.sub(/\A\d*:/, "")
+      upstream = upstream.rpartition("-").first if upstream.include?("-")
+      upstream.match?(/[A-Za-z]/)
+    end
+
     # libalpm's rpmvercmp, which differs from RPM's: no special tilde or
     # caret, a letter suffix sorts before the bare version (1.0a < 1.0), and
     # a longer separator wins.
@@ -101,6 +113,7 @@ module NativePackages
       raise Error, "the build contains no Arch packages to publish --to pacman" if packages.empty?
       raise Error, "install bsdtar (libarchive) to publish --to pacman" unless available?("bsdtar")
       infos = packages.to_h { |path| [path, self.class.info(path)] }
+      infos.each { |path, info| check_channel(path, info.fetch("pkgver"), self.class.prerelease?(info.fetch("pkgver"))) }
       present = published.map { |path| path.dirname.basename.to_s }.uniq
       built = infos.values.map { |info| info.fetch("arch") } - ["any"]
       architectures = (present | built).then { |found| found.empty? ? ARCHITECTURES : found }

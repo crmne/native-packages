@@ -46,13 +46,13 @@ class BucketTest < Minitest::Test
   def bucket(folder = "apt", **extra) = NativePackages::Bucket.new(settings(folder, **extra), **CREDENTIALS)
   def fake! = (skip "inspects FakeS3's records" unless @server)
 
-  def project(name, version, formats: %w[deb archlinux], keep: 3, content: name)
+  def project(name, version, formats: %w[deb archlinux], keep: 3, content: name, beta: false)
     skip "requires gpg" unless OpenPGPTestKey.available?
     directory = @root / "#{name}-#{version}-#{SecureRandom.hex(2)}"
     (directory / "payload").mkpath
     (directory / "payload/#{name}.txt").write("#{content}\n")
     repository = ->(folder) { { "url" => "https://example.org/#{folder}", "name" => "example", "keep" => keep,
-      "signing_key" => OpenPGPTestKey.key.first, "bucket" => settings(folder, "lock_timeout" => 120) } }
+      "signing_key" => OpenPGPTestKey.key.first, "bucket" => settings(folder, "lock_timeout" => 120), **(beta ? { "beta" => true } : {}) } }
     data = { "schema" => 1, "tool" => { "version" => NativePackages::VERSION, "nfpm" => "2.47.0" },
       "nfpm" => { "name" => name, "maintainer" => "Test <test@example.org>", "description" => name, "license" => "MIT",
         "contents" => [{ "src" => "@PAYLOAD@/#{name}.txt", "dst" => "/usr/share/#{name}/#{name}.txt" }] },
@@ -60,6 +60,7 @@ class BucketTest < Minitest::Test
         "input" => { "local" => "payload", "kind" => "directory" } } },
       "apt" => repository.call("apt"), "pacman" => repository.call("arch") }
     data["dnf"] = repository.call("rpm") if formats.include?("rpm")
+    data["release"] = { "prereleases" => true } if beta
     (directory / "native-packages.yaml").write(YAML.dump(data))
     build = NativePackages::Build.new(NativePackages::Configuration.new(directory / "native-packages.yaml"))
     missing = %w[nfpm readelf bsdtar].reject { |tool| build.available?(tool) }
@@ -216,6 +217,27 @@ class BucketTest < Minitest::Test
     assert_equal %w[first-app-1.0.0-1/desc second-app-2.0.0-1/desc], pacman_entries
     assert_nil read("apt", ".lock")
     assert_nil read("arch", ".lock")
+  end
+
+  # The beta channel is a repository of its own in the beta/ folder, with
+  # its own lock: the stable publication neither lists nor touches it.
+  def test_the_beta_channel_publishes_into_its_own_folder
+    build, output = project("first-app", "1.0.0", beta: true)
+    publish(build, output)
+    build, output = project("first-app", "1.1.0-beta.1", beta: true)
+    publish(build, output)
+    assert_equal ["Version: 1.0.0"], read("apt", "dists/stable/main/binary-amd64/Packages").scan(/^Version: .*$/)
+    assert_equal ["Version: 1.0.0", "Version: 1.1.0~beta.1"], read("apt/beta", "dists/beta/main/binary-amd64/Packages").scan(/^Version: .*$/).sort
+    assert_includes listed("apt"), "beta/pool/main/f/first-app/first-app_1.1.0~beta.1_amd64.deb"
+    refute listed("apt").any? { |key| key.start_with?("pool/") && key.include?("~") }, "stable never holds a prerelease"
+    assert_includes Zlib.gunzip(read("arch/beta", "x86_64/example-beta.db")).b, "first-app-1.1.0beta.1-1/desc".b
+    # A stable release afterwards keeps the beta channel's files, and adds itself to both.
+    build, output = project("first-app", "1.1.0", beta: true)
+    publish(build, output)
+    assert_equal ["Version: 1.0.0", "Version: 1.1.0"], read("apt", "dists/stable/main/binary-amd64/Packages").scan(/^Version: .*$/).sort
+    assert_equal ["Version: 1.0.0", "Version: 1.1.0", "Version: 1.1.0~beta.1"],
+      read("apt/beta", "dists/beta/main/binary-amd64/Packages").scan(/^Version: .*$/).sort
+    %w[apt apt/beta arch arch/beta].each { |folder| assert_nil read(folder, ".lock"), folder }
   end
 
   def test_refuses_to_replace_a_package_in_the_bucket

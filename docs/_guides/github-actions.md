@@ -154,8 +154,9 @@ GitHub repository:
 | `NATIVE_PACKAGES_GPG_PASSPHRASE` | Its passphrase, if it has one. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials that can read, write and delete in the bucket. |
 
-The step runs only with `publish: true` and a version that is not a
-prerelease, and publishes every section with a `bucket`; sections that only
+The step runs only with `publish: true`, and publishes every section with a
+`bucket`; for a prerelease, only the `apt`, `dnf` and `pacman` sections with
+a [beta channel](hosted-repositories.md#beta-channel), into that channel. Sections that only
 write a directory are left to your own steps, since the runner's copy would
 be lost. It installs `createrepo_c` when there is a DNF repository. A
 section's `directory`, if set, is kept in the Actions cache between runs, so

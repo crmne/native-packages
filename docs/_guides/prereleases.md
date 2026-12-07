@@ -8,7 +8,8 @@ nav_order: 11
 
 Use a prerelease to let people test an upcoming version before the stable
 release. native-packages supports alpha, beta, and release candidate packages
-for **DEB, RPM, AppImage, DMG, and Inno Setup**.
+for **DEB, RPM, AppImage, DMG, and Inno Setup**, and Arch packages for apps
+whose pacman repository has a beta channel.
 
 ## Enable preview versions
 
@@ -32,7 +33,8 @@ Stable versions such as `1.2.3` continue to work.
 
 DEB and RPM use the packaging helper's version conversion; for example,
 `1.2.3-alpha.1` becomes `1.2.3~alpha.1`. Keep the normal SemVer conversion
-enabled and do not override the prerelease field.
+enabled and do not override the prerelease field. Arch packages are written
+`1.2.3alpha.1`, which pacman sorts before `1.2.3`.
 
 ## Keep distribution recipes for stable releases
 
@@ -62,6 +64,18 @@ native-packages publish --from dist/packages/1.2.3-alpha.1 --to github
 The command checks that the existing release is marked as a prerelease. It
 does not create the release or change its status. Downstream recipe publication
 is reserved for stable versions.
+
+## Publish to a beta channel
+
+APT, DNF and pacman repositories with `beta: true` take prereleases into a
+beta channel beside the stable one, which stable releases also update:
+
+```sh
+native-packages publish --from dist/packages/1.2.3-alpha.1 --to apt,dnf,pacman
+```
+
+See [Beta channel](hosted-repositories.md#beta-channel). Without `beta: true`,
+a prerelease is refused there.
 
 ## Native installer versions
 

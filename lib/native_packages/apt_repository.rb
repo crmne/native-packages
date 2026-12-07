@@ -10,10 +10,13 @@ module NativePackages
   # A signed APT repository: pool/ holds the .deb files and dists/ the
   # indexes apt reads (Packages, Release, InRelease and Release.gpg), written
   # by this class without Debian's own tools. Beside them go the public key
-  # (NAME.gpg) and a deb822 NAME.sources file for users to install.
+  # (NAME.gpg) and a deb822 NAME.sources file for users to install. With
+  # `beta: true`, a second repository in beta/ holds the beta channel, as
+  # suite beta and named NAME-beta.
   class AptRepository < HostedRepository
     SECTION = "apt"
-    KEYS = (HostedRepository::KEYS + %w[name bucket suite component]).freeze
+    KEYS = (HostedRepository::KEYS + %w[name bucket suite component beta]).freeze
+    CHANNELS = true
     WORD = /\A[a-z0-9][a-z0-9._-]*\z/
     # The order apt-ftparchive writes; other fields follow in their own order.
     FIELDS = %w[Package Version Architecture].freeze
@@ -102,7 +105,10 @@ module NativePackages
     def publish(debs, secret: nil, passphrase: nil)
       raise Error, "the build contains no deb packages to publish --to apt" if debs.empty?
       names = debs.map do |path|
-        package = self.class.fields(self.class.control(path)).fetch("Package")
+        fields = self.class.fields(self.class.control(path))
+        package = fields.fetch("Package")
+        # nFPM writes a prerelease as 1.2.3~beta.1, which sorts before 1.2.3.
+        check_channel(path, fields.fetch("Version"), fields.fetch("Version").include?("~"))
         prefix = package.start_with?("lib") ? package[0, 4] : package[0]
         place(path, directory / "pool" / component / prefix / package / path.basename)
         package
@@ -130,6 +136,8 @@ module NativePackages
     end
 
     private
+
+    def beta_settings = super.merge("suite" => BETA)
 
     def write_indexes(entries, signing)
       architectures = entries.values.map { |(_, architecture), _, _| architecture }.uniq.sort

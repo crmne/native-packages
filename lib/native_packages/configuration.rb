@@ -72,10 +72,16 @@ module NativePackages
     def check_prerelease(version, selected, defer_recipes: false)
       return unless version.include?("-")
       raise Error, "prerelease builds require release.prereleases: true" unless data.fetch("release")["prereleases"] == true
-      unless selected.values.all? { |target| (target.fetch("formats") - %w[deb rpm appimage dmg inno msi]).empty? } && (defer_recipes || data.fetch("templates").empty?)
-        raise Error, "prereleases support deb, rpm, appimage, dmg, inno and msi only, without downstream recipes"
+      # Arch packages too when they have a beta channel to go to.
+      formats = %w[deb rpm appimage dmg inno msi] + (beta?("pacman") ? %w[archlinux] : [])
+      unless selected.values.all? { |target| (target.fetch("formats") - formats).empty? } && (defer_recipes || data.fetch("templates").empty?)
+        raise Error, "prereleases support deb, rpm, appimage, dmg, inno and msi only (and archlinux with pacman.beta: true), without downstream recipes"
       end
     end
+
+    # Whether the hosted repository in `section` (apt, dnf or pacman) has a
+    # beta channel, which prereleases publish to.
+    def beta?(section) = data[section].is_a?(Hash) && data[section]["beta"] == true
 
     def project
       config = { "version" => 1, "name" => name, "repository" => data.fetch("release").fetch("repository", ""),

@@ -132,6 +132,62 @@ class AptRepositoryTest < Minitest::Test
     assert_includes (repository / "dists/stable/Release").read, "Origin: example\nLabel: example\n"
   end
 
+  def versions(packages) = packages.scan(/^Package: (.*)\nVersion: (.*)\nArchitecture: amd64$/).map { |row| row.join(" ") }
+
+  # A prerelease reaches only the beta channel, and only when the app opts
+  # in; a stable release goes to stable and beta, so beta offers the newest.
+  def test_prereleases_publish_only_to_the_beta_channel
+    signed
+    @data["release"] = { "prereleases" => true }
+    build, output = build("1.3.0-beta.1", name: "unopted")
+    error = assert_raises(NativePackages::Error) { publish(build, output) }
+    assert_includes error.message, "apt.beta: true"
+    refute_path_exists @root / "site/apt"
+
+    @data["apt"]["beta"] = true
+    stdout = nil
+    %w[1.2.3 1.3.0-beta.1 1.3.0-beta.2].each do |version|
+      build, output = build(version)
+      stdout = publish(build, output)
+    end
+    stable = @root / "site/apt"
+    beta = stable / "beta"
+    assert_equal ["sample-app 1.2.3"], versions((stable / "dists/stable/main/binary-amd64/Packages").read)
+    # keep: 2, so 1.2.3 is pruned from beta, where newer betas came after it.
+    assert_equal ["sample-app 1.3.0~beta.1", "sample-app 1.3.0~beta.2"], versions((beta / "dists/beta/main/binary-amd64/Packages").read)
+    refute_path_exists stable / "dists/beta"
+    assert_equal %w[beta dists pool sample-app.gpg sample-app.sources], stable.children.map { |path| path.basename.to_s }.sort
+    assert_equal <<~SOURCES, (beta / "sample-app-beta.sources").read
+      Types: deb
+      URIs: https://example.org/apt/beta
+      Suites: beta
+      Components: main
+      Signed-By: /etc/apt/keyrings/sample-app-beta.gpg
+    SOURCES
+    assert_includes (beta / "dists/beta/Release").read, "Origin: sample-app-beta\nLabel: sample-app-beta\nSuite: beta\nCodename: beta\n"
+    assert_includes stdout, "sudo curl -fsSLo /etc/apt/keyrings/sample-app-beta.gpg https://example.org/apt/beta/sample-app-beta.gpg"
+    assert_includes stdout, "sudo curl -fsSLo /etc/apt/sources.list.d/sample-app-beta.sources https://example.org/apt/beta/sample-app-beta.sources"
+
+    build, output = build("1.3.0")
+    publish(build, output)
+    assert_equal ["sample-app 1.2.3", "sample-app 1.3.0"], versions((stable / "dists/stable/main/binary-amd64/Packages").read)
+    assert_equal ["sample-app 1.3.0", "sample-app 1.3.0~beta.2"], versions((beta / "dists/beta/main/binary-amd64/Packages").read)
+    refute Pathname.glob(stable / "pool/**/*~*").any?, "stable never holds a prerelease"
+  end
+
+  # The stable channel refuses a prerelease package, whoever calls it.
+  def test_stable_channel_refuses_a_prerelease_package
+    signed
+    @data["release"] = { "prereleases" => true }
+    @data["apt"]["beta"] = true
+    _, output = build("1.3.0-beta.1")
+    repository = NativePackages::AptRepository.for(configure.configuration)
+    debs = Pathname.glob(output / "**/*.deb")
+    error = assert_raises(NativePackages::Error) { repository.release(debs) }
+    assert_includes error.message, "is a prerelease (1.3.0~beta.1)"
+    refute_path_exists @root / "site/apt"
+  end
+
   def test_refuses_to_replace_a_published_package_with_different_bytes
     signed
     build, output = build("1.2.3")
@@ -172,6 +228,7 @@ class AptRepositoryTest < Minitest::Test
       [-> { @data["apt"]["suite"] = "Stable Release" }, "apt.suite"],
       [-> { @data["apt"]["name"] = "My Repo" }, "apt.name"],
       [-> { @data["apt"]["key_file"] = "key.asc" }, "unknown fields key_file"],
+      [-> { @data["apt"]["beta"] = "yes" }, "apt.beta: expected true or false"],
       [-> { @data["repositories"] = { "apt" => { "publish" => "manual", "url" => "https://example.org" } } }, "repositories.apt"]
     ].each do |change, message|
       saved = Marshal.load(Marshal.dump(@data))
@@ -188,5 +245,14 @@ class AptRepositoryTest < Minitest::Test
       assert_equal 1, NativePackages::AptRepository.compare(newer, older), "#{newer} > #{older}"
     end
     assert_equal 0, NativePackages::AptRepository.compare("1.0-1", "1.0-1")
+  end
+
+  # nFPM writes semver prereleases with a tilde, which sorts before the end.
+  def test_prerelease_version_order
+    [%w[1.0.0~beta.14 1.0.0], %w[1.0.0~alpha.3 1.0.0~beta.1], %w[1.0.0~beta.2 1.0.0~beta.14], %w[1.0.0~beta.14 1.0.0~rc.1],
+      %w[1.0.0~rc.1 1.0.0], %w[1.0.0 1.0.1~alpha.1], %w[1.0.0~beta.14-1 1.0.0-1]].each do |older, newer|
+      assert_equal(-1, NativePackages::AptRepository.compare(older, newer), "#{older} < #{newer}")
+      assert_equal 1, NativePackages::AptRepository.compare(newer, older), "#{newer} > #{older}"
+    end
   end
 end
