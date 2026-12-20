@@ -153,8 +153,9 @@ both, put `[hello-beta]` above `[hello]`.
 
 Package versions keep prereleases ordered before the stable release: DEB and
 RPM write `1.3.0-beta.1` as `1.3.0~beta.1`, and Arch packages as
-`1.3.0beta.1`. Prereleases may build Arch packages only when `pacman.beta`
-is `true`.
+`1.3.0beta.1`. A prerelease builds Arch packages only when `pacman.beta`
+is `true`, and builds from the same configuration as stable releases; see
+[Prereleases](prereleases.md).
 
 When several apps share a repository, every app that publishes into it must
 use native-packages 0.16.1 or later before any of them publishes a beta:

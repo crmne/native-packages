@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    native-packages (0.16.1)
+    native-packages (0.17.0)
 
 GEM
   remote: https://rubygems.org/
@@ -21,11 +21,11 @@ DEPENDENCIES
   native-packages!
 
 CHECKSUMS
-  bundler (4.0.16) sha256=d6ca5dd440c24f9abce9844cf44cc8e18c6a553de65a47efb4544137af92c47d
+  bundler (4.0.21) sha256=7cbf5499b426076aa16c8d28a59e4c2c3aad5a438402abcd961f0119f29f1dd0
   drb (2.2.3) sha256=0b00d6fdb50995fe4a45dea13663493c841112e4068656854646f418fda13373
   minitest (6.1.0) sha256=ff373595aa8888631e8a5463986a76b3845346ae6d7fa46e139c1633d418076e
-  native-packages (0.16.1)
+  native-packages (0.17.0)
   prism (1.9.0) sha256=7b530c6a9f92c24300014919c9dcbc055bf4cdf51ec30aed099b06cd6674ef85
 
 BUNDLED WITH
-  4.0.16
+  4.0.21

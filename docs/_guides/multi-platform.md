@@ -141,8 +141,8 @@ unknown asset hash such as `@MACOS_SHA256@` in its own input, package definition
 or hooks. Such a target needs an ordinary build with that asset already
 available. Release downloads still require checksums when recipes are deferred.
 
-Prerelease recipes cannot be finalized. See [Prereleases](prereleases.md)
-for using a shared native configuration with stable recipes.
+Finalizing a prerelease writes its release metadata and no recipe. See
+[Prereleases](prereleases.md).
 
 ## Publish Linux targets separately
 

@@ -8,8 +8,8 @@ nav_order: 11
 
 Use a prerelease to let people test an upcoming version before the stable
 release. native-packages supports alpha, beta, and release candidate packages
-for **DEB, RPM, AppImage, DMG, and Inno Setup**, and Arch packages for apps
-whose pacman repository has a beta channel.
+for **DEB, RPM, AppImage, DMG, Inno Setup, and MSI**, and Arch packages for
+apps whose pacman repository has a beta channel.
 
 ## Enable preview versions
 
@@ -36,21 +36,36 @@ DEB and RPM use the packaging helper's version conversion; for example,
 enabled and do not override the prerelease field. Arch packages are written
 `1.2.3alpha.1`, which pacman sorts before `1.2.3`.
 
-## Keep distribution recipes for stable releases
+## One configuration for stable releases and prereleases
 
-The simplest setup is a separate preview configuration with supported formats
-and no `templates`:
+A prerelease builds from the same `native-packages.yaml` as your stable
+releases:
 
 ```sh
-native-packages --config native-packages.preview.yaml build \
-  --version 1.2.3-beta.1
+native-packages build --version 1.2.3-beta.1
 ```
 
-If a native build shares a configuration with stable AUR or Homebrew recipes,
-you can use `--defer-recipes` to produce its preview package. Those recipes
-cannot be finalized for a prerelease, and the deferred build cannot be passed
-to `publish --from`. Collect the native output through your application's
-release job, or use a separate preview configuration for normal CLI publication.
+It builds the formats above and leaves the rest to stable releases: the
+other formats a target lists (such as Alpine, Flatpak or Snap, and Arch
+without a beta channel) and every downstream recipe in `templates`, so no
+AUR package or Homebrew formula ever names a prerelease. The build says what
+it left out:
+
+```text
+Prerelease 1.2.3-beta.1: no apk packages or downstream recipes, which stable releases build
+```
+
+A target with none of the prerelease formats is left out of the build. A
+selection with none at all, such as `--format apk`, is an error.
+
+A native build made with `--defer-recipes` is finalized as for a stable
+release, with `aggregate --finalize-recipes`; for a prerelease that writes
+the release metadata and no recipe.
+
+Earlier versions refused a prerelease from a configuration with other
+formats or recipes, and needed a second configuration file for it. If you
+have one, such as `native-packages.preview.yaml`, delete it and point its
+callers at `native-packages.yaml`.
 
 ## Publish to a GitHub prerelease
 

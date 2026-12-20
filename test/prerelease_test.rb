@@ -39,22 +39,59 @@ class PrereleasePackagingTest < Minitest::Test
     assert_raises(NativePackages::Error) { builder.configuration.validate }
   end
 
-  def test_unreviewed_formats_and_downstream_recipes_are_rejected_before_build
+  # A prerelease builds from the stable release's configuration: the formats
+  # prereleases are not built as and the downstream recipes are left out,
+  # and the build says so, so no second configuration is needed.
+  def test_prerelease_leaves_other_formats_and_recipes_to_stable_releases
     @data["release"]["prereleases"] = true
-    @data["targets"]["linux"]["formats"] = %w[deb archlinux]
-    assert_includes assert_raises(NativePackages::Error) { builder.run_build(value: "1.2.3-alpha.1", dry_run: true) }.message, "deb, rpm, appimage, dmg, inno and msi"
-    @data["targets"]["linux"]["formats"] = ["deb"]
+    @data["targets"]["linux"]["formats"] = %w[deb archlinux apk]
     (@root / "recipe.txt").write("@VERSION@\n")
     @data["templates"] = { "recipe.txt" => "recipe.txt" }
-    assert_raises(NativePackages::Error) { builder.run_build(value: "1.2.3-alpha.1", dry_run: true) }
-    # A native prerelease may share its config with stable recipes, but it
-    # must leave those recipes deferred rather than publish preview formulas.
-    plan = capture_io { builder.run_build(value: "1.2.3-alpha.1", dry_run: true, defer_recipes: true) }.first
-    assert_equal "deferred", JSON.parse(plan).fetch("recipes")
+    plan = JSON.parse(capture_io { builder.run_build(value: "1.2.3-alpha.1", dry_run: true) }.first)
+    assert_equal ["deb"], plan.fetch("targets").fetch("linux").fetch("formats")
+    assert_equal "skipped", plan.fetch("recipes")
+    assert_equal "Prerelease 1.2.3-alpha.1: no archlinux, apk packages or downstream recipes, which stable releases build",
+      builder.configuration.prerelease_skips("1.2.3-alpha.1")
+    stable = JSON.parse(capture_io { builder.run_build(value: "1.2.3", dry_run: true) }.first)
+    assert_equal %w[deb archlinux apk], stable.fetch("targets").fetch("linux").fetch("formats")
+    assert_equal "included", stable.fetch("recipes")
+    assert_nil builder.configuration.prerelease_skips("1.2.3")
+    # Arch packages once they have a beta channel to go to.
+    @data["pacman"] = { "url" => "https://example.org/arch", "name" => "fixture", "signing_key" => "0123456789ABCDEF0123456789ABCDEF01234567",
+      "directory" => "repo/arch", "beta" => true }
+    plan = JSON.parse(capture_io { builder.run_build(value: "1.2.3-alpha.1", dry_run: true) }.first)
+    assert_equal %w[deb archlinux], plan.fetch("targets").fetch("linux").fetch("formats")
+    @data.delete("pacman")
+    # Nothing a prerelease is built as: an error, not an empty build.
+    @data["targets"]["linux"]["formats"] = %w[apk]
+    assert_includes assert_raises(NativePackages::Error) { builder.run_build(value: "1.2.3-alpha.1", dry_run: true) }.message, "prereleases are built as"
+    assert_includes assert_raises(NativePackages::Error) { builder.run_build(value: "1.2.3-alpha.1", formats: ["apk"], dry_run: true) }.message, "prereleases are built as"
     refute_path_exists @root / "dist"
   end
 
-  def test_deferred_prerelease_with_stable_recipes_cannot_finalize_or_publish_them
+  def test_real_prerelease_from_a_configuration_with_recipes_has_none
+    @data["release"]["prereleases"] = true
+    @data["targets"]["linux"]["formats"] = %w[deb apk]
+    (@root / "recipe.txt").write("@VERSION@\n")
+    @data["templates"] = { "recipe.txt" => "recipe.txt" }
+    build = builder
+    skip "requires nfpm and bsdtar" unless %w[nfpm bsdtar].all? { |tool| build.available?(tool) }
+    output = @root / "preview"
+    _, said = capture_io { build.run_build(value: "1.2.3-alpha.1", output: output) }
+    assert_includes said, "no apk packages or downstream recipes"
+    manifest = build.verify(output)
+    assert_equal({ "linux" => ["deb"] }, manifest.fetch("targets"))
+    assert_equal ["deb"], manifest.fetch("packages").map { |entry| entry.fetch("format") }
+    refute_path_exists output / "recipes/recipe.txt"
+    assert_empty Pathname.glob(output / "*-packaging.tar.xz")
+    # A recipe slipped into the build is refused, never staged.
+    (output / "recipes/recipe.txt").write("1.2.3-alpha.1\n")
+    manifest["files"]["recipes/recipe.txt"] = build.sha256(output / "recipes/recipe.txt")
+    (output / "build.json").write(JSON.pretty_generate(manifest) + "\n")
+    assert_includes assert_raises(NativePackages::Error) { build.verify(output) }.message, "prerelease build holds recipes"
+  end
+
+  def test_deferred_prerelease_with_stable_recipes_finalizes_without_them
     @data["release"]["prereleases"] = true
     (@root / "recipe.txt").write("@VERSION@\n")
     @data["templates"] = { "recipe.txt" => "recipe.txt" }
@@ -65,8 +102,11 @@ class PrereleasePackagingTest < Minitest::Test
     assert_equal "deferred", build.verify(output, complete: false).fetch("recipes").fetch("state")
     refute_path_exists output / "recipes"
     assert_includes assert_raises(NativePackages::Error) { build.publish(output, ["github"]) }.message, "recipes are deferred"
-    assert_raises(NativePackages::Error) { build.aggregate([output], output: @root / "final", finalize_recipes: true) }
-    refute_path_exists @root / "final"
+    capture_io { build.aggregate([output], output: @root / "final", finalize_recipes: true) }
+    final = build.verify(@root / "final")
+    refute final.key?("recipes")
+    refute_path_exists @root / "final/recipes/recipe.txt"
+    assert_empty Pathname.glob(@root / "final/*-packaging.tar.xz")
   end
 
   def test_real_deb_rpm_keep_preview_version_and_verify_before_upload

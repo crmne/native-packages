@@ -34,9 +34,9 @@ module NativePackages
       version
     end
 
-    def doctor(ids: [], formats: [], release: false, defer_recipes: false)
+    def doctor(ids: [], formats: [], release: false, defer_recipes: false, version: nil)
       configuration.validate
-      selected = configuration.select(ids: ids, formats: formats)
+      selected = configuration.select(ids: ids, formats: formats, version: version)
       nfpm_version if selected.values.any? { |target| !(target.fetch("formats") - Configuration::NATIVE_FORMATS - Configuration::IMAGE_FORMATS).empty? }
       selected.each_value do |target|
         AppImage.new(root).doctor(target, update: !target["appimage"].nil?) if target.fetch("formats").include?("appimage")
@@ -56,15 +56,16 @@ module NativePackages
       required << "curl" if release
       missing = required.uniq.reject { |tool| available?(tool) }
       raise Error, "install required tools: #{missing.join(', ')}" unless missing.empty?
-      recipe_tools unless defer_recipes
+      recipe_tools(version) unless defer_recipes
       selected
     end
 
-    def recipe_tools
-      return if configuration.data.fetch("templates").empty?
+    def recipe_tools(version = nil)
+      templates = configuration.templates(version)
+      return if templates.empty?
       missing = %w[tar xz].reject { |tool| available?(tool) }
       raise Error, "install required recipe tools: #{missing.join(', ')}" unless missing.empty?
-      if configuration.data.fetch("templates").keys.any? { |path| path.match?(%r{\Aarch/[^/]+/PKGBUILD\z}) }
+      if templates.keys.any? { |path| path.match?(%r{\Aarch/[^/]+/PKGBUILD\z}) }
         raise Error, "AUR metadata needs makepkg or accessible Docker" unless available?("makepkg") || available?("docker")
       end
     end
@@ -95,16 +96,17 @@ module NativePackages
 
     def run_build(value: nil, release: nil, ids: [], formats: [], output: nil, dry_run: false, defer_recipes: false)
       configuration.validate
-      selected = configuration.select(ids: ids, formats: formats)
       number = version(value, release)
-      configuration.check_prerelease(number, selected, defer_recipes: defer_recipes)
+      configuration.check_prerelease(number)
+      selected = configuration.select(ids: ids, formats: formats, version: number)
+      skips = configuration.prerelease_skips(number, ids: ids, formats: formats)
       if release && selected.values.any? { |target| target["native"] }
         raise Error, "native recipes consume local prepared directories; use --version with native build artifacts"
       end
       output = Pathname.new(output || root / "dist/packages" / number).expand_path(root)
       if dry_run
         plan = { "version" => number, "mode" => release ? "release" : "local", "output" => output.to_s,
-          "recipes" => defer_recipes ? "deferred" : "included", "targets" => selected.transform_values { |target| target.slice("formats", "platform", "arch", "input", "before_build", "after_package", "native") } }
+          "recipes" => recipe_plan(number, defer_recipes), "targets" => selected.transform_values { |target| target.slice("formats", "platform", "arch", "input", "before_build", "after_package", "native") } }
         windows = WindowsSigning.new(configuration)
         if windows.configured? && selected.values.any? { |target| target["platform"] == "windows" && target["native"] }
           plan["windows_signing"] = { "provider" => WindowsSigning::PROVIDER, "state" => windows.state }
@@ -113,7 +115,8 @@ module NativePackages
         return
       end
       raise Error, "output exists: #{output}; choose a fresh --output" if output.exist?
-      doctor(ids: ids, formats: formats, release: !!release, defer_recipes: defer_recipes)
+      warn skips if skips
+      doctor(ids: ids, formats: formats, release: !!release, defer_recipes: defer_recipes, version: number)
       info = metadata(number, release: !!release)
       sources = []
       expected = release ? release_checksums(info) : nil
@@ -349,11 +352,21 @@ module NativePackages
       end
     end
 
+    # What a build of `number` does with the downstream recipes.
+    def recipe_plan(number, defer_recipes)
+      return "deferred" if defer_recipes
+      number.include?("-") && !configuration.data.fetch("templates").empty? ? "skipped" : "included"
+    end
+
+    # The release metadata and, for a stable release, the recipes its
+    # templates render. A prerelease has the metadata alone.
     def write_recipes(output, info)
       recipes = output / "recipes"
-      project.generate(recipes, info)
-      project.check(recipes, prerelease: info.fetch("VERSION").include?("-"))
-      unless configuration.data.fetch("templates").empty?
+      number = info.fetch("VERSION")
+      rendering = configuration.project(version: number)
+      rendering.generate(recipes, info)
+      rendering.check(recipes, prerelease: number.include?("-"))
+      unless configuration.templates(number).empty?
         project.recipe_archive(recipes, output, name: configuration.name, version: info.fetch("VERSION"), epoch: info.fetch("SOURCE_DATE_EPOCH"))
         (output / "packaging-checksums.txt").delete
       end
@@ -379,16 +392,23 @@ module NativePackages
       required = ["recipes/release.json"]
       raise Error, "missing recipe metadata" unless manifest.fetch("files").key?(required.first)
       info = JSON.parse((output / required.first).read)
-      configuration.data.fetch("templates").each_key do |path|
+      templates = configuration.templates(manifest.fetch("version"))
+      templates.each_key do |path|
         relative = render(path, info.merge("ROOT" => root.to_s))
         required << "recipes/#{relative_path(relative)}"
         required << "recipes/#{File.dirname(relative)}/.SRCINFO" if relative.match?(%r{\Aarch/[^/]+/PKGBUILD\z})
       end
-      unless configuration.data.fetch("templates").empty?
+      unless templates.empty?
         required << "#{configuration.name}-#{manifest.fetch('version')}-packaging.tar.xz"
       end
       missing = required - manifest.fetch("files").keys
       raise Error, "missing recipe outputs: #{missing.join(', ')}" unless missing.empty?
+      if manifest.fetch("version").include?("-")
+        # A prerelease carries no recipe: one would name it to the AUR or a
+        # Homebrew tap when its files are staged.
+        stray = manifest.fetch("files").keys.select { |path| path.start_with?("recipes/") || path.end_with?("-packaging.tar.xz") } - required
+        raise Error, "prerelease build holds recipes: #{stray.join(', ')}" unless stray.empty?
+      end
     end
 
     def verify(output, complete: true, ids: [])
@@ -397,9 +417,12 @@ module NativePackages
       raise Error, "unsupported build manifest" unless manifest.fetch("schema") == 1
       raise Error, "build belongs to another project/configuration" unless manifest.fetch("name") == configuration.name && manifest.fetch("configuration") == configuration.digest
       number = configuration.package_version(manifest.fetch("version"))
-      selected = configuration.select(ids: manifest.fetch("targets").keys)
-      configuration.check_prerelease(number, selected, defer_recipes: manifest.dig("recipes", "state") == "deferred")
-      expected = configuration.select(ids: ids).transform_values { |target| target.fetch("formats") }
+      configuration.check_prerelease(number)
+      if number.include?("-")
+        unbuilt = manifest.fetch("targets").values.flatten.uniq - configuration.prerelease_formats
+        raise Error, "prerelease build holds #{unbuilt.join(', ')} packages, which prereleases are not built as" unless unbuilt.empty?
+      end
+      expected = configuration.select(ids: ids, version: number).transform_values { |target| target.fetch("formats") }
       raise Error, "incomplete target set; supply every format for all requested targets before publishing" if complete && manifest.fetch("targets") != expected
       expected_pairs = manifest.fetch("targets").flat_map { |id, formats| formats.map { |format| [id, format] } }.sort
       actual_pairs = manifest.fetch("packages").map { |entry| entry.values_at("target", "format") }.sort
@@ -523,10 +546,17 @@ module NativePackages
         configuration.targets.each do |id, target|
           result["targets"][id] = target.fetch("formats").select { |format| result["targets"].fetch(id, []).include?(format) }
         end
+        number = result.fetch("version")
+        # A target a prerelease builds nothing for is not part of its build.
+        result["targets"].reject! { |_, formats| formats.empty? } if number.include?("-")
         if finalize_recipes
-          expected = configuration.targets.transform_values { |target| target.fetch("formats") }
+          expected = if number.include?("-")
+            configuration.select(version: number).transform_values { |target| target.fetch("formats") }
+          else
+            configuration.targets.transform_values { |target| target.fetch("formats") }
+          end
           raise Error, "incomplete target set; aggregate all configured targets before finalizing recipes" unless result.fetch("targets") == expected
-          recipe_tools
+          recipe_tools(number)
           info = result.fetch("recipes").fetch("metadata").merge("ROOT" => root.to_s)
           packages = result.fetch("packages").each_with_object({}) do |entry, paths|
             name = File.basename(entry.fetch("path"))

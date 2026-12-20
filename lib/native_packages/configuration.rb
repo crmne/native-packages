@@ -69,23 +69,28 @@ module NativePackages
     def package(target) = merge(data.fetch("nfpm"), target.fetch("nfpm", {}))
     def package_version(value) = version_arg(value, prerelease: data.fetch("release").fetch("prereleases", false))
 
-    def check_prerelease(version, selected, defer_recipes: false)
+    def check_prerelease(version)
       return unless version.include?("-")
       raise Error, "prerelease builds require release.prereleases: true" unless data.fetch("release")["prereleases"] == true
-      # Arch packages too when they have a beta channel to go to.
-      formats = %w[deb rpm appimage dmg inno msi] + (beta?("pacman") ? %w[archlinux] : [])
-      unless selected.values.all? { |target| (target.fetch("formats") - formats).empty? } && (defer_recipes || data.fetch("templates").empty?)
-        raise Error, "prereleases support deb, rpm, appimage, dmg, inno and msi only (and archlinux with pacman.beta: true), without downstream recipes"
-      end
     end
+
+    # The formats a prerelease is built in. Its configuration is the stable
+    # release's: the other formats, and the downstream recipes, are left to
+    # stable releases. Arch packages too when they have a beta channel to go
+    # to.
+    def prerelease_formats = %w[deb rpm appimage dmg inno msi] + (beta?("pacman") ? %w[archlinux] : [])
+
+    # The templates a build of `version` renders: none for a prerelease,
+    # whose recipes would point an AUR package or a Homebrew formula at it.
+    def templates(version) = version.to_s.include?("-") ? {} : data.fetch("templates")
 
     # Whether the hosted repository in `section` (apt, dnf or pacman) has a
     # beta channel, which prereleases publish to.
     def beta?(section) = data[section].is_a?(Hash) && data[section]["beta"] == true
 
-    def project
+    def project(version: nil)
       config = { "version" => 1, "name" => name, "repository" => data.fetch("release").fetch("repository", ""),
-        "assets" => data.fetch("assets"), "templates" => data.fetch("templates"), "revisions" => data.fetch("revisions") }
+        "assets" => data.fetch("assets"), "templates" => templates(version), "revisions" => data.fetch("revisions") }
       %w[version_file version_section].each { |key| config[key] = data[key] if data.key?(key) }
       Project.new(root, config: config, registries: data.fetch("repositories"))
     end
@@ -230,15 +235,35 @@ module NativePackages
         "TARGET" => target.fetch("compiler_target", id), "TARGET_ID" => id, "PAYLOAD" => payload.to_s)
     end
 
-    def select(ids: [], formats: [])
+    # The targets and formats a build covers. For a prerelease `version`
+    # only the formats prereleases are built in; a target left with none is
+    # left out.
+    def select(ids: [], formats: [], version: nil)
       raise Error, "unknown targets: #{(ids - targets.keys).join(', ')}" unless (ids - targets.keys).empty?
       raise Error, "unknown formats: #{(formats - FORMATS).join(', ')}" unless (formats - FORMATS).empty?
+      prerelease = version.to_s.include?("-")
       chosen = targets.select { |id, _| ids.empty? || ids.include?(id) }.filter_map do |id, target|
         selected = formats.empty? ? target.fetch("formats") : target.fetch("formats") & formats
+        selected &= prerelease_formats if prerelease
         [id, target.merge("formats" => selected)] unless selected.empty?
       end.to_h
+      if chosen.empty? && prerelease && !select(ids: ids, formats: formats).empty?
+        raise Error, "prereleases are built as #{prerelease_formats.join(', ')} only (archlinux with pacman.beta: true); the selection has none of them"
+      end
       raise Error, "no configured targets match the selection" if chosen.empty? && (!targets.empty? || !ids.empty? || !formats.empty?)
       chosen
+    end
+
+    # What a prerelease `version` leaves to stable releases, as a sentence,
+    # or nil when it builds everything the selection names.
+    def prerelease_skips(version, ids: [], formats: [])
+      return unless version.to_s.include?("-")
+      built = select(ids: ids, formats: formats, version: version)
+      skipped = select(ids: ids, formats: formats).flat_map { |id, target| target.fetch("formats") - built.fetch(id, {}).fetch("formats", []) }.uniq
+      parts = []
+      parts << "#{skipped.join(', ')} packages" unless skipped.empty?
+      parts << "downstream recipes" unless data.fetch("templates").empty?
+      "Prerelease #{version}: no #{parts.join(' or ')}, which stable releases build" unless parts.empty?
     end
   end
 end

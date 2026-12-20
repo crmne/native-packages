@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.17.0
+
+- A prerelease builds from the same configuration as stable releases. It
+  builds the formats prereleases are built as (DEB, RPM, AppImage, DMG, Inno
+  Setup and MSI, and Arch packages with `pacman.beta: true`), leaves a
+  target's other formats and every recipe in `templates` to stable
+  releases, and says what it left out. Before, `build` refused a prerelease
+  from a configuration with other formats or recipes, so an app needed a
+  second configuration file for it.
+
+- `aggregate --finalize-recipes` finalizes a deferred prerelease build,
+  writing its release metadata and no recipe, so it can be published. It
+  was refused before.
+
+- `verify` and `publish` refuse a prerelease build that holds a recipe or a
+  format prereleases are not built as.
+
 ## 0.16.1
 
 - 0.16.0 again, published to RubyGems: a test of the DNF beta channel
