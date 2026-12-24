@@ -4,17 +4,7 @@ This repository follows RubyLLM's publishing convention: publishing a GitHub rel
 
 ## Authentication
 
-Configure the repository secret `RUBYGEMS_AUTH_TOKEN`, using an existing RubyGems token with permission to push `native-packages`. GitHub passes it to RubyGems through `GEM_HOST_API_KEY`. GitHub Packages uses the workflow's built-in GitHub token.
-
-Repository secrets are scoped to their repository. RubyLLM's existing secret does not automatically become available here, and GitHub cannot reveal its value for copying. Use the original token from your credential store or a new appropriately scoped token. A pending trusted publisher is not required for this method.
-
-The secret can be set interactively without putting it in a shell command or chat:
-
-```sh
-gh secret set RUBYGEMS_AUTH_TOKEN --repo crmne/native-packages
-```
-
-[RubyGems Trusted Publishing](https://guides.rubygems.org/trusted-publishing/) is an alternative if the project adopts OIDC later; it is not the current release workflow.
+The release workflow uses [trusted publishing](https://guides.rubygems.org/trusted-publishing/): it proves to RubyGems that it is `release.yml` in this repository and gets a short-lived token back. There is no RubyGems secret to configure. The trusted publisher is registered in the gem's settings on RubyGems, so renaming the workflow or the repository means updating it there. GitHub Packages uses the workflow's built-in GitHub token.
 
 ## Release procedure
 
@@ -30,7 +20,7 @@ Adding `--draft` permits review before publication and does not trigger the publ
 
 The release workflow verifies the tag, tested commit and prerelease setting, then runs the test workflow, including native package acceptance. It downloads the tested gem from the Ruby 4.0 job, publishes it to RubyGems and GitHub Packages, and attaches it to the GitHub release. It does not rebuild a different artifact after the tests.
 
-If authentication is missing, leave the tested gem and release draft available until the secret is configured. Failed release jobs can be rerun after configuration; already-published gem versions are not overwritten. Never move an existing release tag to retry publication.
+If RubyGems refuses the workflow, check the trusted publisher in the gem's settings. Failed release jobs can be rerun after that; already-published gem versions are not overwritten. Never move an existing release tag to retry publication.
 
 If the workflow itself needs a correction, fix it on `main` and dispatch the
 corrected release workflow against the existing published tag:
