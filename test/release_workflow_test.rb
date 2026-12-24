@@ -19,6 +19,19 @@ class ReleaseWorkflowTest < Minitest::Test
     end
   end
 
+  def test_publishing_uses_a_short_lived_rubygems_token
+    publish = @release.fetch("jobs").fetch("publish")
+    assert_equal "write", publish.fetch("permissions").fetch("id-token")
+    steps = publish.fetch("steps")
+    credentials = steps.index { |step| step["uses"]&.start_with?("rubygems/configure-rubygems-credentials@") }
+    rubygems = steps.index { |step| step["name"] == "Publish to RubyGems" }
+    assert_operator credentials, :<, rubygems
+    refute steps[rubygems].fetch("env", {}).key?("GEM_HOST_API_KEY")
+    packages = steps.find { |step| step["name"] == "Publish to GitHub Packages" }
+    assert_equal "Bearer ${{ github.token }}", packages.fetch("env").fetch("GEM_HOST_API_KEY")
+    refute_includes @release.to_s, "RUBYGEMS_AUTH_TOKEN"
+  end
+
   def test_retry_checks_and_publication_use_the_validated_tag_commit
     jobs = @release.fetch("jobs")
     assert_equal "${{ needs.validate.outputs.sha }}", jobs.fetch("checks").fetch("with").fetch("source-ref")
