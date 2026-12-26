@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - name: Verify release tag, commit and version
         id: release
         env:
@@ -70,7 +70,7 @@ jobs:
           ref: ${{ needs.validate.outputs.sha }}
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - uses: actions/download-artifact@v8
         with:
           name: gem-ruby-4.0
