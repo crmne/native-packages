@@ -31,7 +31,7 @@ jobs:
       run:
         working-directory: docs
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # release tags for the versions, page history for sitemaps
       - uses: ruby/setup-ruby@v1
@@ -46,4 +46,4 @@ jobs:
 
   docs:
     if: github.event_name != 'pull_request'
-    uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@v1
+    uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@087e25932d0f919c716f7a4b4f37501b8c561d6b # v1
