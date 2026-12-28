@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 - `build` signs RPM files with the DNF repository's `signing_key` when
   `NATIVE_PACKAGES_GPG_KEY` holds it, and checks each signature. The reusable
