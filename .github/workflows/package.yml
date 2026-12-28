@@ -160,6 +160,10 @@ jobs:
           path: ${{ inputs.source-directory }}
       - name: Build packages from published release
         if: inputs.version != '' && inputs.source-artifact == ''
+        env:
+          # Signs the RPM files with the key that signs the DNF repository.
+          NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+          NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
         run: |
           target_args=()
           IFS=',' read -r -a target_ids <<< "$TARGETS"
@@ -169,6 +173,10 @@ jobs:
           native-packages --config "$CONFIG" build --release "$VERSION" --output dist/native-packages "${target_args[@]}"
       - name: Build packages from local artifacts
         if: inputs.version != '' && inputs.source-artifact != ''
+        env:
+          # Signs the RPM files with the key that signs the DNF repository.
+          NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+          NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
         run: |
           target_args=()
           IFS=',' read -r -a target_ids <<< "$TARGETS"

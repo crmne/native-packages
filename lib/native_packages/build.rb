@@ -8,6 +8,7 @@ require_relative "windows_signing"
 require_relative "appimage"
 require_relative "flatpak"
 require_relative "snap"
+require_relative "rpm_signing"
 
 module NativePackages
   class Build
@@ -96,6 +97,8 @@ module NativePackages
 
     def run_build(value: nil, release: nil, ids: [], formats: [], output: nil, dry_run: false, defer_recipes: false)
       configuration.validate
+      # Before any hook or tool runs, so that none inherits the key.
+      rpm_signing = RpmSigning.new(configuration, **OpenPGP.environment)
       number = version(value, release)
       configuration.check_prerelease(number)
       selected = configuration.select(ids: ids, formats: formats, version: number)
@@ -216,11 +219,14 @@ module NativePackages
                   package.merge!("version" => number.sub("-", ""), "version_schema" => "none") if format == "archlinux" && number.include?("-")
                   inspection = Inspection.new(root, configuration.data.fetch("libraries")).check(package, target, format)
                   config_path = Pathname.new(directory) / "nfpm.yaml"
-                  write(config_path, YAML.dump(package))
-                  run "nfpm", "package", "--config", config_path, "--packager", format, "--target", destination,
-                    env: { "SOURCE_DATE_EPOCH" => info.fetch("SOURCE_DATE_EPOCH").to_s }
+                  rpm_signing.for(package, format, directory) do |definition, passphrase|
+                    write(config_path, YAML.dump(definition))
+                    run "nfpm", "package", "--config", config_path, "--packager", format, "--target", destination,
+                      env: { "SOURCE_DATE_EPOCH" => info.fetch("SOURCE_DATE_EPOCH").to_s }.merge(passphrase)
+                  end
                   packages = files(destination)
                   raise Error, "nFPM did not create exactly one #{format} package" unless packages.length == 1
+                  rpm_signing.verify(packages.first) if format == "rpm"
                 end
                 outputs ||= packages
                 if target["after_package"]

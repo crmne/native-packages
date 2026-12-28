@@ -48,6 +48,48 @@ class DnfRepositoryTest < Minitest::Test
     [build, output]
   end
 
+  def test_signs_the_packages_it_builds_with_the_repository_key
+    createrepo
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    build, output = build("1.2.3")
+    refute ENV.key?(NativePackages::OpenPGP::KEY), "the key must not reach later subprocesses"
+    package = output.glob("packages/**/*.rpm").first
+    assert NativePackages::DnfRepository.header(package).fetch("signed")
+    if build.available?("rpmkeys")
+      Dir.mktmpdir("native-packages-rpmdb-") do |database|
+        key = Pathname.new(database) / "key.asc"
+        NativePackages::OpenPGP.new(OpenPGPTestKey.key.first, secret: OpenPGPTestKey.key.last).session { |signing| key.binwrite(signing.public_key(armor: true)) }
+        assert system("rpmkeys", "--dbpath", database, "--import", key.to_s)
+        stdout, = Open3.capture2e("rpmkeys", "--dbpath", database, "--checksig", package.to_s)
+        assert_match(/digests signatures OK/, stdout)
+      end
+    end
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    capture_io { build.publish(output, ["dnf"]) }
+    published = @root / "site/rpm/packages" / package.basename
+    assert_includes (@root / "site/rpm/sample-app.repo").read, "\ngpgcheck=1\n"
+    before = published.binread
+
+    # Built and signed again a moment later, as a repeated release is.
+    sleep 1.1
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    build, output = build("1.2.3", name: "again")
+    refute_equal before, output.glob("packages/**/*.rpm").first.binread
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    capture_io { build.publish(output, ["dnf"]) }
+    assert_equal before, published.binread
+  end
+
+  def test_refuses_a_key_other_than_the_repository_key
+    createrepo
+    ENV[NativePackages::OpenPGP::KEY] = OpenPGPTestKey.key.last
+    @data["dnf"]["signing_key"] = "A" * 40
+    build = configure
+    skip "requires nfpm, readelf and gpg" unless %w[nfpm readelf gpg].all? { |tool| build.available?(tool) }
+    assert_raises(NativePackages::Error) { capture_io { build.run_build(value: "1.2.3", output: @root / "dist/other") } }
+    refute_path_exists @root / "dist/other"
+  end
+
   # Without createrepo_c installed, a stand-in writes repomd.xml so the rest
   # of the publication can be checked.
   def createrepo

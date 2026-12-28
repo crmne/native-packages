@@ -315,9 +315,10 @@ sudo dnf install hello
 ```
 
 dnf asks once whether to trust the key, then checks the metadata's signature
-on every update (`repo_gpgcheck=1`). The packages themselves are signed only
-if you sign them, with nFPM's `rpm.signature`; `hello.repo` turns on
-`gpgcheck` when every published RPM carries a signature. The same file works
+on every update (`repo_gpgcheck=1`). The `.rpm` files are signed too when
+`NATIVE_PACKAGES_GPG_KEY` holds the `signing_key` while you run `build`, which
+the reusable workflow does, or with nFPM's own `rpm.signature`. `hello.repo`
+turns on `gpgcheck` when every published RPM carries a signature. The same file works
 for Zypper (`zypper addrepo https://example.org/rpm/hello.repo`). Install
 `createrepo_c` (in the `createrepo-c` package on Debian and Ubuntu) on the
 machine that publishes.

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `build` signs RPM files with the DNF repository's `signing_key` when
+  `NATIVE_PACKAGES_GPG_KEY` holds it, and checks each signature. The reusable
+  `package.yml` workflow passes the key it already has, so a file downloaded
+  from the release is signed as well. `gpgcheck=1` follows by itself once
+  every RPM a repository offers is signed. A configuration with its own
+  `rpm.signature` is left alone, and without the key nothing changes.
+
+- Publishing an RPM again that differs only in its signature keeps the
+  published file. It was refused as different contents.
+
 ## 0.17.0
 
 - A prerelease builds from the same configuration as stable releases. It
